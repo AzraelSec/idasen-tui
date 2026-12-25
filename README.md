@@ -10,7 +10,7 @@
 > `idasen-tui` is my first venture into Rust programming, and as such, it may not adhere to the best practices or standards of Rust development.
 
 - **Bluetooth Device Management**: Easily list available Bluetooth devices and connect to your Idasen desk.
-- **Favorite Positions Management**: Store your favorite desk positions (expressed in cm) and favorite device (via its MAC address) using a simple configuration file (`~/.idasen-tui.json`).
+- **Favorite Positions Management**: Store your favorite desk positions (displayed in cm) and favorite device (via its MAC address) using a simple configuration file (`~/.idasen-tui.json`).
 - **Real-time Height Display**: Monitor the height adjustments of your Idasen desk in real-time.
 
 ## Installation
@@ -38,7 +38,10 @@
 Upon running `idasen-tui`, you will be presented with a text-based interface providing various options:
 
 - Use tab/reverse tab to navigate through the sections.
-- Follow on-screen instructions to connect to your Idasen desk, manage favorite positions, and view real-time height adjustments.
+- Select a device with the arrow keys or `j` and `k`, then press Enter to connect.
+- Use `u` and `d` in Movement, or press Enter on a saved position.
+- Press Space to stop movement from any panel. Preset moves time out after 60 seconds.
+- Press `q` to quit.
 
 ## Configuration
 
@@ -61,7 +64,7 @@ Upon running `idasen-tui`, you will be presented with a text-based interface pro
 ```
 
 - **predefined_mac**: MAC address of the default Bluetooth device for your Idasen desk.
-- **saved_positions**: Array containing favorite desk positions, where each position object consists of a name and corresponding height (expressed in mm).
+- **saved_positions**: Array containing favorite desk positions, where each position object consists of a name and corresponding height in tenths of a millimeter. For example, `6691` means 66.91 cm. Valid targets range from `6200` to `12700`.
 
 > [!NOTE]
 > On Windows, configuration file should be positioned in `C:\Users\<username>`
