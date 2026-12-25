@@ -4,7 +4,8 @@
 
    Select with ↑/↓ or j/k, then press Enter. Press r to scan again.
 
- ▸ 3  Devices
+
+  ▸ 3  Devices
                             No desks found • [r] Scan
 
 
@@ -18,7 +19,6 @@
 
 
 
-
-
+────────────────────────────────────────────────────────────────────────────────
  [Tab] Focus  [1–3] Jump  [p] Theme  [?] Help  [q] Quit
  [Enter] Connect  [r] Scan  [c] Retry  [f] Default  [i] Address

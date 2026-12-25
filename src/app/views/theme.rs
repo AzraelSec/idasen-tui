@@ -29,6 +29,16 @@ impl Theme {
         }
     }
 
+    pub(super) fn surface(self, focused: bool) -> Color {
+        match (self, focused) {
+            (Self::Nordic, true) => Rgb(26, 48, 61),
+            (Self::Nordic, false) => Rgb(24, 35, 47),
+            (Self::Light, true) => Rgb(225, 243, 250),
+            (Self::Light, false) => Rgb(255, 255, 255),
+            (Self::Terminal, _) => Reset,
+        }
+    }
+
     // Translate the common widget colors after overlays have cleared their cells.
     pub(super) fn apply(self, buffer: &mut Buffer) {
         let [bg, text, accent, muted, ok, warning, error]: [Color; 7] = match self {
@@ -53,7 +63,11 @@ impl Theme {
             Self::Terminal => [Reset, Reset, Cyan, Reset, Green, Yellow, Red],
         };
         for cell in &mut buffer.content {
-            cell.bg = bg;
+            if cell.bg == ACCENT {
+                cell.bg = accent;
+            } else if cell.bg == Reset {
+                cell.bg = bg;
+            }
             cell.fg = match cell.fg {
                 ACCENT => accent,
                 MUTED => muted,

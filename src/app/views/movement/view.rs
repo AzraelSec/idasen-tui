@@ -11,12 +11,22 @@ use tui_big_text::{BigText, PixelSize};
 impl App {
     pub fn draw_movement(&self, frame: &mut Frame, area: Rect) {
         let area = section(
+            self.theme,
             frame,
             area,
             "1  Desk",
             self.state.current_view == Views::Movement,
         );
-        self.draw_reading(frame, area);
+        if crate::app::views::is_compact(frame.size()) {
+            self.draw_reading(frame, area);
+        } else {
+            use ratatui::layout::{Constraint::*, Layout};
+            let [reading, gauge] =
+                Layout::vertical([Min(4), Length(if area.height >= 10 { 2 } else { 1 })])
+                    .areas(area);
+            self.draw_reading(frame, reading);
+            self.draw_gauge(frame, gauge);
+        }
     }
     pub fn draw_reading(&self, frame: &mut Frame, area: Rect) {
         let Some(p) = self.state.position else {

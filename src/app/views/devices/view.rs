@@ -29,6 +29,7 @@ impl App {
 
     pub fn draw_device_list(&mut self, frame: &mut Frame, area: Rect) {
         let area = section(
+            self.theme,
             frame,
             area,
             "3  Devices",

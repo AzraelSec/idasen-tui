@@ -33,14 +33,50 @@ fn is_compact(size: Rect) -> bool {
     size.width < 70 || size.height < 18
 }
 
-fn section(frame: &mut Frame, area: Rect, title: &str, focused: bool) -> Rect {
-    let [heading, content] = Layout::vertical([Length(1), Min(0)]).areas(area);
+fn divider(frame: &mut Frame, area: Rect) {
+    frame.render_widget(
+        Paragraph::new("─".repeat(area.width.into())).fg(MUTED),
+        area,
+    );
+}
+
+fn section(theme: Theme, frame: &mut Frame, area: Rect, title: &str, focused: bool) -> Rect {
+    let compact = is_compact(frame.size());
+    let mut inner = area;
+    if !compact {
+        frame.render_widget(Block::default().bg(theme.surface(focused)), area);
+        if focused && theme != Theme::Terminal {
+            frame.render_widget(
+                Block::default().bg(ACCENT),
+                Rect::new(area.x, area.y, 1, area.height),
+            );
+        }
+        let inset = u16::from(area.height >= 12);
+        inner = Rect::new(
+            area.x + 1,
+            area.y + inset,
+            area.width - 2,
+            area.height - inset,
+        );
+    }
+    let [heading, content] = Layout::vertical([Length(1), Min(0)]).areas(inner);
     let text = if focused {
-        format!(" ▸ {title}").fg(ACCENT).bold()
+        format!(" ▸ {title} ")
     } else {
-        format!("   {title}").fg(MUTED)
+        format!("   {title} ")
     };
-    frame.render_widget(Paragraph::new(text), heading);
+    let text = if compact || theme == Theme::Terminal {
+        let count = usize::from(heading.width).saturating_sub(text.chars().count());
+        text + &"─".repeat(count)
+    } else {
+        text
+    };
+    frame.render_widget(
+        Paragraph::new(text)
+            .fg(if focused { ACCENT } else { MUTED })
+            .bold(),
+        heading,
+    );
     content
 }
 
@@ -92,23 +128,29 @@ impl App {
             }
         } else {
             let expanded = !connected || focus == Views::DeviceList;
-            let [top, gauge, devices] =
-                Layout::vertical([Min(7), Length(2), Length(if expanded { 5 } else { 1 })])
-                    .areas(body);
-            let top = if top.height > 13 {
-                let [_, center, _] = Layout::vertical([Fill(1), Length(13), Fill(1)]).areas(top);
-                center
-            } else {
-                top
-            };
-            let [left, right] = Layout::horizontal([Percentage(60), Percentage(40)]).areas(top);
+            let pad = u16::from(body.height >= 18);
+            let device_rows = if expanded { 5 } else { 1 + 2 * pad };
+            let [_, top, rule, devices] =
+                Layout::vertical([Length(pad), Min(8), Length(1), Length(device_rows)]).areas(body);
+            let [left, seam, right] =
+                Layout::horizontal([Percentage(55), Length(1), Min(1)]).areas(top);
             self.draw_movement(frame, left);
             self.draw_positions(frame, right);
-            self.draw_gauge(frame, gauge);
+            if self.theme == Theme::Terminal {
+                frame.render_widget(
+                    Paragraph::new("│\n".repeat(seam.height.into())).fg(MUTED),
+                    seam,
+                );
+            }
+            divider(frame, rule);
             if expanded {
                 self.draw_device_list(frame, devices);
             } else {
-                self.device_summary(frame, devices);
+                frame.render_widget(Block::default().bg(self.theme.surface(false)), devices);
+                self.device_summary(
+                    frame,
+                    Rect::new(devices.x, devices.y + pad, devices.width, 1),
+                );
             }
         }
         self.notifications
@@ -130,6 +172,15 @@ impl App {
                 Paragraph::new(n.message.as_str()).fg(if n.error { Color::LightRed } else { MINT }),
                 status,
             );
+        }
+        if !compact {
+            frame.render_widget(
+                Block::default().bg(self.theme.surface(false)),
+                keys.union(actions),
+            );
+        }
+        if self.state.status.is_none() && self.notifications.is_empty() {
+            divider(frame, status);
         }
         let global = if compact {
             "Space Stop  Tab  ? Help  q Quit"

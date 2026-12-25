@@ -3,6 +3,7 @@ use ratatui::{layout::Rect, Frame};
 impl App {
     pub fn draw_positions(&mut self, frame: &mut Frame, area: Rect) {
         let area = section(
+            self.theme,
             frame,
             area,
             "2  Presets",

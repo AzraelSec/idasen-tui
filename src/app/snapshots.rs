@@ -24,6 +24,7 @@ fn snapshot(app: &mut App, name: &str, width: u16, height: u16) {
 fn dashboard_layouts_match_snapshots() {
     let (tx, _rx) = mpsc::unbounded_channel();
     let mut app=App::new(serde_json::from_str(r#"{"saved_positions":[{"name":"Sitting","height":7250},{"name":"Focus","height":9000},{"name":"Standing","height":11000}]}"#).unwrap(),tx);
+    app.theme = views::Theme::Nordic;
     snapshot(&mut app, "disconnected", 80, 24);
     app.demo = true;
     app.apply(Update::Connected(
@@ -39,4 +40,37 @@ fn dashboard_layouts_match_snapshots() {
     app.state.positions_list.select(1);
     app.target = Some(11000);
     snapshot(&mut app, "compact", 44, 12);
+}
+
+#[test]
+fn focus_moves_between_surfaces_and_terminal_uses_dividers() {
+    use crossterm::event::KeyModifiers;
+    use ratatui::style::Color;
+    let (tx, _rx) = mpsc::unbounded_channel();
+    let mut app = App::new(Config::default(), tx);
+    app.apply(Update::Connected(BDAddr::default(), None));
+    let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+    for theme in [views::Theme::Nordic, views::Theme::Light] {
+        app.theme = theme;
+        terminal.draw(|frame| app.draw(frame)).unwrap();
+        let b = terminal.backend().buffer();
+        let focused = b.get(2, 4).bg;
+        let idle = b.get(47, 4).bg;
+        let rail = b.get(0, 4).bg;
+        assert_ne!(focused, idle);
+        assert_ne!(rail, focused);
+        assert_eq!(rail, b.get(2, 3).fg);
+        app.handle_key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE));
+        terminal.draw(|frame| app.draw(frame)).unwrap();
+        let b = terminal.backend().buffer();
+        assert_eq!(b.get(2, 4).bg, idle);
+        assert_eq!(b.get(47, 4).bg, focused);
+        assert_eq!(b.get(45, 4).bg, rail);
+        app.handle_key(KeyEvent::new(KeyCode::BackTab, KeyModifiers::SHIFT));
+    }
+    app.theme = views::Theme::Terminal;
+    terminal.draw(|frame| app.draw(frame)).unwrap();
+    let b = terminal.backend().buffer();
+    assert_eq!(b.get(44, 4).symbol(), "│");
+    assert!(b.content.iter().all(|cell| cell.bg == Color::Reset));
 }
