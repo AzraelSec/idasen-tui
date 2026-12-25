@@ -154,7 +154,18 @@ impl App {
             Views::DeviceList if self.demo => " Simulated desk • Bluetooth disabled",
             Views::DeviceList => " [Enter] Connect  [r] Scan  [c] Retry  [f] Default  [i] Address",
         };
-        frame.render_widget(Paragraph::new(hints).fg(MUTED), actions);
+        if let Some(n) = self
+            .notifications
+            .last()
+            .filter(|n| n.error && self.state.status.is_some())
+        {
+            frame.render_widget(
+                Paragraph::new(n.message.as_str()).fg(Color::LightRed),
+                actions,
+            );
+        } else {
+            frame.render_widget(Paragraph::new(hints).fg(MUTED), actions);
+        }
         if let Some(editor) = &self.editor {
             let area = popup(body, 50, 7);
             frame.render_widget(Clear, area);

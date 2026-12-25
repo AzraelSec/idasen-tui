@@ -148,6 +148,13 @@ impl App {
 
     fn apply(&mut self, update: Update) {
         match update {
+            Update::DiscoveryStop(result) => {
+                match result {
+                    Ok(()) => self.notify("Stop sent", false),
+                    Err(message) => self.notify(format!("Stop failed: {message}"), true),
+                }
+                return;
+            }
             Update::Position(sample) => {
                 self.state.position = Some(sample);
                 return;
@@ -203,6 +210,7 @@ impl App {
     fn send(&mut self, action: AppAction) {
         self.state.status = match action {
             AppAction::Scan => Some(Status::Scanning),
+            AppAction::StopDuringDiscovery(_) => self.state.status,
             AppAction::Connect(_) => Some(Status::Connecting),
             AppAction::Move(MovingDirection::ToHeight(h)) => {
                 self.target = Some(h);
@@ -227,11 +235,14 @@ impl App {
                 (KeyEventKind::Release, Char('u' | 'd')) | (KeyEventKind::Press, Char(' '))
             )
         {
-            if matches!(
-                self.state.status,
-                None | Some(Status::Moving | Status::Manual)
-            ) {
-                self.send(AppAction::Move(MovingDirection::Stop));
+            match self.state.status {
+                Some(Status::Scanning | Status::Connecting) => {
+                    if let Some(addr) = self.state.connected_device {
+                        self.send(AppAction::StopDuringDiscovery(addr));
+                    }
+                }
+                Some(Status::Stopping) => (),
+                _ => self.send(AppAction::Move(MovingDirection::Stop)),
             }
             return;
         }
@@ -467,5 +478,29 @@ mod tests {
         }
         app.handle_key(key(KeyCode::BackTab));
         assert!(screen(&mut app, 80, 24).contains("▸ 3  Devices"));
+    }
+    #[test]
+    fn stop_during_scan_or_connect_keeps_other_commands_locked() {
+        for status in [Status::Scanning, Status::Connecting] {
+            let (tx, mut rx) = mpsc::unbounded_channel();
+            let mut app = App::new(Config::default(), tx);
+            let active = BDAddr::default();
+            app.apply(Update::Connected(active, None));
+            app.state.status = Some(status);
+            app.handle_key(key(KeyCode::Char(' ')));
+            let mut release = key(KeyCode::Char('u'));
+            release.kind = KeyEventKind::Release;
+            app.handle_key(release);
+            for result in [Ok(()), Err("write failed".into())] {
+                assert!(
+                    matches!(rx.try_recv(),Ok(AppAction::StopDuringDiscovery(addr)) if addr==active)
+                );
+                app.apply(Update::DiscoveryStop(result));
+                assert_eq!(app.state.status, Some(status));
+                app.handle_key(key(KeyCode::Char('u')));
+            }
+            assert!(rx.try_recv().is_err());
+            assert!(screen(&mut app, 80, 24).contains("Stop failed"));
+        }
     }
 }

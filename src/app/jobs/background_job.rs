@@ -14,6 +14,7 @@ use crate::{
 };
 
 pub enum Update {
+    DiscoveryStop(std::result::Result<(), String>),
     Devices(Vec<BleDevice>),
     Connected(BDAddr, Option<PositionSpeed>),
     ManualSent,
@@ -87,6 +88,59 @@ struct Worker {
     session: Option<Session>,
 }
 
+async fn stop_if_active<E: std::fmt::Display>(
+    requested: BDAddr,
+    active: BDAddr,
+    stop: impl std::future::Future<Output = std::result::Result<(), E>>,
+) -> Update {
+    // Constructing the future does not issue the write. Only poll it for the original desk.
+    let result = if requested == active {
+        stop.await.map_err(|e| e.to_string())
+    } else {
+        Err("Desk no longer connected".into())
+    };
+    Update::DiscoveryStop(result)
+}
+
+// Keep the operation alive across Stop requests so scans still stop their
+// adapters and a partially connected peripheral is never abandoned.
+async fn during_discovery<T, F, E>(
+    operation: impl std::future::Future<Output = T>,
+    active: BDAddr,
+    actions: &mut UnboundedReceiver<AppAction>,
+    updates: &UnboundedSender<Update>,
+    stop: impl Fn() -> F,
+) -> T
+where
+    F: std::future::Future<Output = std::result::Result<(), E>>,
+    E: std::fmt::Display,
+{
+    tokio::pin!(operation);
+    loop {
+        tokio::select! {
+            biased;
+            action = actions.recv() => match action {
+                Some(AppAction::StopDuringDiscovery(addr)) => {
+                    let _ = updates.send(stop_if_active(addr, active, stop()).await);
+                }
+                None => {
+                    let _ = stop().await;
+                    return operation.await;
+                }
+                // The UI blocks every other command during discovery.
+                Some(_) => {}
+            },
+            result = &mut operation => return result,
+        }
+    }
+}
+
+async fn prepare(device: Peripheral) -> Result<(Session, Option<PositionSpeed>)> {
+    let new = Session::connect(device).await?;
+    let initial = tokio::time::timeout(Duration::from_secs(2), new.desk.position_and_speed()).await;
+    Ok((new, initial.ok().and_then(|sample| sample.ok())))
+}
+
 pub async fn run(
     manager: BleManager,
     actions: UnboundedReceiver<AppAction>,
@@ -136,7 +190,29 @@ impl Worker {
 
     async fn execute(&mut self, action: AppAction) -> Result<Update> {
         match action {
-            AppAction::Scan => Ok(Update::Devices(self.manager.scan().await?)),
+            AppAction::Scan => {
+                let scan = self.manager.scan();
+                let devices = if let Some(active) = self.session.as_ref().map(|s| &s.desk) {
+                    during_discovery(
+                        scan,
+                        active.mac_addr,
+                        &mut self.actions,
+                        &self.updates,
+                        || active.stop(),
+                    )
+                    .await?
+                } else {
+                    scan.await?
+                };
+                Ok(Update::Devices(devices))
+            }
+            // Discovery may have finished between the key press and dispatch.
+            AppAction::StopDuringDiscovery(addr) => {
+                let Some(active) = self.session.as_ref().map(|s| &s.desk) else {
+                    return Ok(Update::DiscoveryStop(Err("Desk disconnected".into())));
+                };
+                Ok(stop_if_active(addr, active.mac_addr, active.stop()).await)
+            }
             AppAction::Connect(device) => self.connect(device).await,
             AppAction::Move(direction) => {
                 let session = self.session.as_mut().ok_or("Desk disconnected")?;
@@ -170,7 +246,19 @@ impl Worker {
         {
             return Ok(Update::Finished);
         }
-        let mut new = Session::connect(device).await?;
+        let connect = prepare(device);
+        let (mut new, initial) = if let Some(active) = self.session.as_ref().map(|s| &s.desk) {
+            during_discovery(
+                connect,
+                active.mac_addr,
+                &mut self.actions,
+                &self.updates,
+                || active.stop(),
+            )
+            .await?
+        } else {
+            connect.await?
+        };
         if let Some(old) = &mut self.session {
             if let Err(error) = old.close().await {
                 let _ = new.close().await;
@@ -179,12 +267,64 @@ impl Worker {
         }
         let addr = new.desk.mac_addr;
 
-        let initial =
-            tokio::time::timeout(Duration::from_secs(2), new.desk.position_and_speed()).await;
         self.session = Some(new);
-        Ok(Update::Connected(
-            addr,
-            initial.ok().and_then(|sample| sample.ok()),
-        ))
+        Ok(Update::Connected(addr, initial))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::sync::{mpsc, oneshot};
+
+    #[tokio::test]
+    async fn stop_preempts_pending_discovery_without_cancelling_it() {
+        let (send, mut actions) = mpsc::unbounded_channel();
+        let (updates, mut received) = mpsc::unbounded_channel();
+        let (finish, pending) = oneshot::channel();
+        let addr = BDAddr::default();
+        let worker = during_discovery(pending, addr, &mut actions, &updates, || async {
+            Ok::<_, String>(())
+        });
+        tokio::pin!(worker);
+        // Poll once before sending Stop to exercise an already suspended operation.
+        tokio::select! {
+            biased;
+            _ = &mut worker => panic!("completed before discovery finished"),
+            _ = tokio::task::yield_now()=>{}
+        }
+        send.send(AppAction::StopDuringDiscovery(addr)).unwrap();
+        tokio::select! {
+            _ = &mut worker => panic!("stop cancelled discovery"),
+            event = received.recv()=>assert!(matches!(event,Some(Update::DiscoveryStop(Ok(()))))),
+            _ = tokio::time::sleep(Duration::from_secs(1))=>panic!("stop blocked on discovery"),
+        }
+        finish.send(42).unwrap();
+        assert_eq!(worker.await.unwrap(), 42);
+    }
+
+    #[tokio::test]
+    async fn prioritizes_stop_over_ready_result_and_reports_write_failure() {
+        let (send, mut actions) = mpsc::unbounded_channel();
+        let (updates, mut received) = mpsc::unbounded_channel();
+        let active = BDAddr::default();
+        send.send(AppAction::StopDuringDiscovery(active)).unwrap();
+        during_discovery(async {}, active, &mut actions, &updates, || async {
+            Err("write failed")
+        })
+        .await;
+        assert!(
+            matches!(received.try_recv(),Ok(Update::DiscoveryStop(Err(e))) if e=="write failed")
+        );
+    }
+
+    #[tokio::test]
+    async fn stale_stop_does_not_write_to_replacement_desk() {
+        let other = BDAddr::from([1, 0, 0, 0, 0, 0]);
+        let result = stop_if_active::<String>(BDAddr::default(), other, async {
+            panic!("unexpected write to replacement desk");
+        })
+        .await;
+        assert!(matches!(result, Update::DiscoveryStop(Err(_))));
     }
 }
