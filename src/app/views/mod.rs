@@ -89,17 +89,50 @@ impl App {
             _ if self.state.status.is_some() => "",
             Views::Movement if connected => " [u] Up    [d] Down",
             Views::Movement => " [3] Choose a desk",
-            Views::SavedPositions if connected => " [↑↓/jk] Select    [Enter] Move",
-            Views::SavedPositions => " [↑↓/jk] Select",
+            Views::SavedPositions if connected => {
+                " [a] Add  [e] Edit  [Del] Delete  [↑↓/jk] Select  [Enter] Move"
+            }
+            Views::SavedPositions => " [e] Edit  [Del] Delete  [↑↓/jk] Select",
             Views::DeviceList if self.demo => " Simulated desk • Bluetooth disabled",
             Views::DeviceList => " [r] Scan    [↑↓/jk] Select    [Enter] Connect",
         };
         frame.render_widget(Paragraph::new(hints).fg(MUTED), actions);
-        if self.help {
-            let area = popup(size, 52, 10);
+        if let Some(editor) = &self.editor {
+            let area = popup(body, 50, 7);
+            frame.render_widget(Clear, area);
+            let title = if editor.delete {
+                "Delete preset?"
+            } else if editor.index.is_some() {
+                "Edit preset"
+            } else {
+                "New preset"
+            };
+            let inner = panel(frame, area, title, true);
+            let message = if editor.delete {
+                format!(
+                    " {} · {} cm\n\n Enter Delete   Esc Cancel",
+                    editor.name, editor.height
+                )
+            } else {
+                let (name, height) = if editor.editing_height {
+                    (" ", "▸")
+                } else {
+                    ("▸", " ")
+                };
+                format!("{name} Name       {}\n{height} Height cm  {}\n\n Tab Field   Enter Save   Esc Cancel",editor.name,editor.height)
+            };
+            frame.render_widget(Paragraph::new(message), inner);
+            frame.render_widget(Clear, keys);
+            frame.render_widget(Clear, actions);
+            frame.render_widget(
+                Paragraph::new(" [Esc] Cancel   [Enter] Confirm").fg(ACCENT),
+                keys,
+            );
+        } else if self.help {
+            let area = popup(size, 52, 11);
             frame.render_widget(Clear, area);
             let inner = panel(frame, area, "Keyboard  /  Esc to close", true);
-            frame.render_widget(Paragraph::new(" Space          Stop from any panel\n Tab/Shift+Tab  Next/previous panel\n 1  Desk        u up • d down\n 2  Presets     Enter to move\n 3  Devices     r scan • Enter connect\n ↑↓ or j/k      Select a row\n q              Quit"),inner);
+            frame.render_widget(Paragraph::new(" Space          Stop from any panel\n Tab/Shift+Tab  Next/previous panel\n 1  Desk        u up • d down\n 2  Presets     Enter to move\n                a add • e edit • Del delete\n 3  Devices     r scan • Enter connect\n ↑↓ or j/k      Select a row\n q              Quit"),inner);
         }
     }
 }

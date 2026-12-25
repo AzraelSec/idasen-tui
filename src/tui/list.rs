@@ -55,6 +55,14 @@ impl<T: ListableItem> StatefulList<T> {
         self.items.iter()
     }
 
+    pub fn selected_index(&self) -> Option<usize> {
+        self.state.selected()
+    }
+    pub fn select(&mut self, index: usize) {
+        self.state
+            .select(self.items.len().checked_sub(1).map(|last| last.min(index)));
+    }
+
     pub fn get_selected(&self) -> Option<&T> {
         self.items.get(self.state.selected()?)
     }

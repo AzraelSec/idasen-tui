@@ -11,7 +11,7 @@ impl App {
         let position = self.state.position;
         self.state
             .positions_list
-            .draw(frame, area, "No presets", |item| {
+            .draw(frame, area, "No presets • [a] Add", |item| {
                 position.is_some_and(|p| p.position == item.height)
             });
     }

@@ -1,6 +1,7 @@
 mod actions;
 pub mod config;
 mod demo;
+mod editor;
 mod jobs;
 mod state;
 mod views;
@@ -50,6 +51,8 @@ pub struct App {
     state: State,
     demo: bool,
     help: bool,
+    editor: Option<editor::Editor>,
+    default_mac: Option<String>,
     target: Option<u16>,
     notifications: Vec<Notification>,
     actions: UnboundedSender<AppAction>,
@@ -77,11 +80,17 @@ impl App {
     }
 
     fn new(config: Config, actions: UnboundedSender<AppAction>) -> Self {
-        let preferred = config.predefined_mac.map(|mac| mac.parse()).transpose();
+        let preferred = config
+            .predefined_mac
+            .as_ref()
+            .map(|mac| mac.parse())
+            .transpose();
         let mut app = Self {
             state: State::new(config.saved_positions),
             demo: false,
             help: false,
+            editor: None,
+            default_mac: config.predefined_mac,
             target: None,
             notifications: vec![],
             actions,
@@ -109,7 +118,10 @@ impl App {
             terminal.draw(|frame| self.draw(frame))?;
             if event::poll(Duration::from_millis(100))? {
                 if let Event::Key(key) = event::read()? {
-                    if key.kind == KeyEventKind::Press && key.code == KeyCode::Char('q') {
+                    if self.editor.is_none()
+                        && key.kind == KeyEventKind::Press
+                        && key.code == KeyCode::Char('q')
+                    {
                         return Ok(());
                     }
                     self.handle_key(key);
@@ -193,7 +205,11 @@ impl App {
     fn handle_key(&mut self, key: KeyEvent) {
         use KeyCode::*;
         let connected = self.state.connected_device.is_some();
+        let editing_idle = self.editor.is_some()
+            && self.state.status.is_none()
+            && self.state.position.is_some_and(|p| p.speed == 0);
         if connected
+            && !editing_idle
             && matches!(
                 (key.kind, key.code),
                 (KeyEventKind::Release, Char('u' | 'd')) | (KeyEventKind::Press, Char(' '))
@@ -208,6 +224,10 @@ impl App {
             return;
         }
         if key.kind != KeyEventKind::Press {
+            return;
+        }
+        if self.editor.is_some() {
+            self.edit_key(key.code);
             return;
         }
         match key.code {
@@ -233,6 +253,7 @@ impl App {
                         self.send(AppAction::Connect(device.peripheral));
                     }
                 }
+                (Views::SavedPositions, Char('a' | 'e') | Delete) => self.open_editor(code),
                 (Views::SavedPositions, Enter) if connected => {
                     if let Some(position) = self.state.positions_list.get_selected() {
                         self.send(AppAction::Move(MovingDirection::ToHeight(position.height)));
