@@ -3,13 +3,13 @@
  * License: MIT
  * Author: aklajnert
  * Repository: https://github.com/aklajnert/idasen
-*/
-pub use btleplug::api::Peripheral as Device;
-use btleplug::api::{BDAddr, Characteristic, ParseBDAddrError, WriteType};
+ */
+use btleplug::api::Peripheral as _;
+use btleplug::api::{BDAddr, Characteristic, WriteType};
 use btleplug::platform::Peripheral;
 use std::{
     cmp::{max, Ordering},
-    time::Instant,
+    time::{Duration, Instant},
 };
 
 use tokio_stream::{Stream, StreamExt};
@@ -29,7 +29,7 @@ const STOP: [u8; 2] = [0xFF, 0x00];
 pub const MIN_HEIGHT: u16 = 6200;
 pub const MAX_HEIGHT: u16 = 12700;
 
-#[derive(Debug, PartialEq, Eq, Clone)]
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
 pub struct PositionSpeed {
     // tenth mm
     pub position: u16,
@@ -45,10 +45,18 @@ pub enum Direction {
 }
 
 impl PositionSpeed {
-    fn from_bytes(bytes: &[u8]) -> Self {
-        let position = u16::from_le_bytes([bytes[0], bytes[1]]) + MIN_HEIGHT;
-        let speed = i16::from_le_bytes([bytes[2], bytes[3]]);
-        PositionSpeed { position, speed }
+    fn from_bytes(bytes: &[u8]) -> Result<Self, Error> {
+        let &[lo, hi, speed_lo, speed_hi, ..] = bytes else {
+            return Err(Error::InvalidPosition);
+        };
+        let position = u16::from_le_bytes([lo, hi])
+            .checked_add(MIN_HEIGHT)
+            .filter(|&height| height <= MAX_HEIGHT)
+            .ok_or(Error::InvalidPosition)?;
+        Ok(Self {
+            position,
+            speed: i16::from_le_bytes([speed_lo, speed_hi]),
+        })
     }
 
     pub fn position_to_cm(&self) -> f32 {
@@ -56,11 +64,10 @@ impl PositionSpeed {
     }
 
     pub fn get_direction(&self) -> Direction {
-        match self.speed {
-            0 => Direction::Idle,
-            x if x > 0 => Direction::Up,
-            x if x < 0 => Direction::Down,
-            _ => unreachable!(),
+        match self.speed.cmp(&0) {
+            Ordering::Equal => Direction::Idle,
+            Ordering::Greater => Direction::Up,
+            Ordering::Less => Direction::Down,
         }
     }
 }
@@ -68,19 +75,19 @@ impl PositionSpeed {
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error("Bluetooth characteristics not found: '{}'.", _0)]
-    CharacteristicsNotFound(String),
+    CharacteristicsNotFound(&'static str),
 
-    #[error("Desired position has to be between MIN_HEIGHT and MAX_HEIGHT.")]
+    #[error("Target height must be between 62 and 127 cm.")]
     PositionNotInRange,
 
-    #[error("Cannot subscribe to read position.")]
-    CannotSubscribePosition,
+    #[error("Desk movement timed out")]
+    MovementTimeout,
 
-    #[error("errored to parse mac address.")]
-    MacAddrParseFailed(#[from] ParseBDAddrError),
+    #[error("Invalid desk position packet")]
+    InvalidPosition,
 
     #[error("bluetooth error {0}")]
-    BtlePlugError(#[from] btleplug::Error),
+    Bluetooth(#[from] btleplug::Error),
 }
 
 pub struct Idasen {
@@ -91,36 +98,34 @@ pub struct Idasen {
 }
 
 impl Idasen {
-    /// Instantiate the struct. Requires `Device` instance.
     pub async fn new(desk: Peripheral) -> Result<Self, Error> {
-        let mac_addr = desk.address();
-
-        if !desk.is_connected().await? {
+        let already_connected = desk.is_connected().await?;
+        if !already_connected {
             desk.connect().await?;
         }
+        let result = Self::discover(&desk).await;
+        if result.is_err() && !already_connected {
+            let _ = desk.disconnect().await;
+        }
+        result
+    }
+
+    async fn discover(desk: &Peripheral) -> Result<Self, Error> {
         desk.discover_services().await?;
-
-        let control_characteristic = desk
-            .characteristics()
-            .iter()
-            .find(|c| c.uuid == CONTROL_UUID)
-            .ok_or_else(|| Error::CharacteristicsNotFound("Control".to_string()))?
-            .clone();
-
-        let position_characteristic = desk
-            .characteristics()
-            .iter()
-            .find(|c| c.uuid == POSITION_UUID)
-            .ok_or_else(|| Error::CharacteristicsNotFound("Position".to_string()))?
-            .clone();
-
-        if desk.subscribe(&position_characteristic).await.is_err() {
-            return Err(Error::CannotSubscribePosition);
+        let characteristics = desk.characteristics();
+        let find = |uuid, name| {
+            characteristics
+                .iter()
+                .find(|c| c.uuid == uuid)
+                .cloned()
+                .ok_or(Error::CharacteristicsNotFound(name))
         };
-
+        let control_characteristic = find(CONTROL_UUID, "Control")?;
+        let position_characteristic = find(POSITION_UUID, "Position")?;
+        desk.subscribe(&position_characteristic).await?;
         Ok(Self {
-            device: desk,
-            mac_addr,
+            device: desk.clone(),
+            mac_addr: desk.address(),
             control_characteristic,
             position_characteristic,
         })
@@ -133,91 +138,65 @@ impl Idasen {
         Ok(())
     }
 
-    /// Move desk up.
+    async fn command(&self, bytes: &[u8]) -> btleplug::Result<()> {
+        self.device
+            .write(
+                &self.control_characteristic,
+                bytes,
+                WriteType::WithoutResponse,
+            )
+            .await
+    }
+
     pub async fn up(&self) -> btleplug::Result<()> {
-        self.device
-            .write(
-                &self.control_characteristic,
-                &UP,
-                WriteType::WithoutResponse,
-            )
-            .await
+        self.command(&UP).await
     }
-
-    /// Lower the desk's position.
     pub async fn down(&self) -> btleplug::Result<()> {
-        self.device
-            .write(
-                &self.control_characteristic,
-                &DOWN,
-                WriteType::WithoutResponse,
-            )
-            .await
+        self.command(&DOWN).await
     }
-
-    /// Stop desk from moving.
     pub async fn stop(&self) -> btleplug::Result<()> {
-        self.device
-            .write(
-                &self.control_characteristic,
-                &STOP,
-                WriteType::WithoutResponse,
-            )
-            .await
+        self.command(&STOP).await
     }
 
-    /// Move desk to a desired position. The precision is decent, usually less than 1mm off.
+    /// Attempt a stop on completion, read/write failure, or timeout.
     pub async fn move_to(&self, target_position: u16) -> Result<(), Error> {
-        self.move_to_target(target_position).await
-    }
-
-    async fn move_to_target(&self, target_position: u16) -> Result<(), Error> {
         if !(MIN_HEIGHT..=MAX_HEIGHT).contains(&target_position) {
             return Err(Error::PositionNotInRange);
         }
+        let result = tokio::time::timeout(
+            Duration::from_secs(60),
+            self.move_to_target(target_position),
+        )
+        .await;
+        let stopped = self.stop().await;
+        result.map_err(|_| Error::MovementTimeout)??;
+        Ok(stopped?)
+    }
 
-        let mut position_reached = false;
-        let mut last_position = self.position().await? as i16;
-        let mut last_position_read_at = Instant::now();
-        let target_position = target_position as i16;
-        while !position_reached {
-            let current_position = self.position().await? as i16;
-            let going_up = match target_position.cmp(&current_position) {
-                Ordering::Greater => true,
-                Ordering::Less => false,
-                Ordering::Equal => return Ok(()),
-            };
-            let remaining_distance = (target_position - current_position).abs();
-            let elapsed_millis = last_position_read_at.elapsed().as_millis();
-            let moved_height = (last_position - current_position).abs();
+    async fn move_to_target(&self, target_position: u16) -> Result<(), Error> {
+        let mut last_position = self.position().await?;
+        let mut last_read = Instant::now();
+        loop {
+            let current = self.position().await?;
+            let remaining = target_position.abs_diff(current);
+            if remaining <= 10 {
+                return Ok(());
+            }
 
-            // Tenth of millimetres per second
-            let speed = ((moved_height as f64 / elapsed_millis as f64) * 1000f64) as i16;
-
-            if remaining_distance <= 10 {
-                // Millimetre or less is good enough.
-                position_reached = true;
-                self.stop().await?;
-            } else if going_up {
+            // Estimate half a second of travel in tenths of a millimetre.
+            let elapsed = last_read.elapsed().as_millis().max(1);
+            let braking_distance = u128::from(last_position.abs_diff(current)) * 500 / elapsed;
+            if current < target_position {
                 self.up().await?;
-            } else if !going_up {
+            } else {
                 self.down().await?;
             }
-
-            // If we're either:
-            // * less than 5 millimetres, or:
-            // * less than half a second from target
-            // then we need to stop every iteration so that we don't overshoot
-            if remaining_distance < max(speed / 2, 50) {
+            if u128::from(remaining) < max(braking_distance, 50) {
                 self.stop().await?;
             }
-
-            // Read last_position again to avoid weird speed readings when switching direction
-            last_position = self.position().await? as i16;
-            last_position_read_at = Instant::now();
+            last_position = self.position().await?;
+            last_read = Instant::now();
         }
-
-        Ok(())
     }
 
     /// Return the desk height in tenth millimeters (1m = 10000)
@@ -225,10 +204,10 @@ impl Idasen {
         Ok(self.position_and_speed().await?.position)
     }
 
-    /// Return the denk height in tenth millimeters and speed in unknown dimension
+    /// Return the desk height in tenth millimeters and speed in unknown dimension
     pub async fn position_and_speed(&self) -> Result<PositionSpeed, Error> {
         let value = self.device.read(&self.position_characteristic).await?;
-        Ok(PositionSpeed::from_bytes(&value))
+        PositionSpeed::from_bytes(&value)
     }
 
     /// Listen to position and speed changes
@@ -241,10 +220,36 @@ impl Idasen {
             .await?
             .filter_map(|notification| {
                 if notification.uuid == POSITION_UUID {
-                    Some(PositionSpeed::from_bytes(&notification.value))
+                    PositionSpeed::from_bytes(&notification.value).ok()
                 } else {
                     None
                 }
             }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn decodes_little_endian_height_and_signed_speed() {
+        let sample = PositionSpeed::from_bytes(&[0x34, 0x01, 0xfe, 0xff]).unwrap();
+        assert_eq!(sample.position, MIN_HEIGHT + 308);
+        assert_eq!(sample.speed, -2);
+        assert!(matches!(sample.get_direction(), Direction::Down));
+    }
+
+    #[test]
+    fn rejects_truncated_and_impossible_heights() {
+        for bytes in [&[][..], &[1, 2, 3], &[255, 255, 0, 0], &[101, 25, 0, 0]] {
+            assert!(PositionSpeed::from_bytes(bytes).is_err());
+        }
+        assert_eq!(
+            PositionSpeed::from_bytes(&[100, 25, 0, 0])
+                .unwrap()
+                .position,
+            MAX_HEIGHT
+        );
     }
 }
