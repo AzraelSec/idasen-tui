@@ -15,7 +15,7 @@ pub fn draw(frame: &mut Frame, area: Rect, labels: Vec<String>) {
         .border_type(BorderType::Rounded);
 
     let inner_area = block.inner(area);
-    let labels: Vec<Text> = labels.into_iter().map(|t| Text::from(t)).collect();
+    let labels: Vec<Text> = labels.into_iter().map(Text::from).collect();
 
     let layout = Layout::new(
         Direction::Horizontal,
