@@ -6,7 +6,7 @@ use ratatui::{
 };
 
 pub trait ListableItem {
-    fn render_row(&self) -> String;
+    fn render_row(&self, width: usize) -> String;
 }
 
 #[derive(Debug, Clone)]
@@ -76,7 +76,7 @@ impl<T: ListableItem> StatefulList<T> {
         frame: &mut Frame,
         area: Rect,
         empty: &str,
-        label: impl Fn(&T) -> (bool, &'static str),
+        label: impl Fn(&T) -> (bool, bool, &'static str),
     ) {
         if self.items.is_empty() {
             frame.render_widget(Paragraph::new(empty).alignment(Alignment::Center), area)
@@ -88,19 +88,31 @@ impl<T: ListableItem> StatefulList<T> {
                 .items
                 .iter()
                 .map(|i| {
-                    let (active, suffix) = label(i);
+                    let (active, target, suffix) = label(i);
                     let row_str = format!(
                         "{} {}{}",
-                        if active { "●" } else { " " },
-                        i.render_row(),
+                        if target {
+                            "◇"
+                        } else if active {
+                            "●"
+                        } else {
+                            " "
+                        },
+                        i.render_row(area.width.saturating_sub(4) as usize),
                         suffix
                     );
-                    ListItem::new(row_str).style(if active { highlight_style } else { item_style })
+                    ListItem::new(row_str).style(if target {
+                        item_style.bold().yellow()
+                    } else if active {
+                        highlight_style
+                    } else {
+                        item_style
+                    })
                 })
                 .collect();
             let list = List::new(items)
                 .highlight_style(item_style.add_modifier(Modifier::BOLD | Modifier::REVERSED))
-                .highlight_symbol("> ");
+                .highlight_symbol("▸ ");
 
             frame.render_stateful_widget(list, area, &mut self.state)
         }
@@ -111,7 +123,7 @@ impl<T: ListableItem> StatefulList<T> {
 mod tests {
     use super::*;
     impl ListableItem for u8 {
-        fn render_row(&self) -> String {
+        fn render_row(&self, _width: usize) -> String {
             self.to_string()
         }
     }

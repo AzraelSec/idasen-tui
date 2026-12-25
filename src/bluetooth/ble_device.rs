@@ -19,7 +19,7 @@ impl BleDevice {
 }
 
 impl ListableItem for BleDevice {
-    fn render_row(&self) -> String {
+    fn render_row(&self, _width: usize) -> String {
         self.properties
             .local_name
             .clone()

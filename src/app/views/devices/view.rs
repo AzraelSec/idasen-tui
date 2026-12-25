@@ -37,6 +37,8 @@ impl App {
         let connected = self.state.connected_device;
         let empty = if self.demo {
             "● Desk 01  ·  Simulated"
+        } else if self.state.status == Some(crate::app::state::Status::Scanning) {
+            "Looking for nearby desks…"
         } else if connected.is_some() {
             "Connected • [r] Rescan"
         } else {
@@ -51,7 +53,7 @@ impl App {
                 (false, true) => "  Default",
                 _ => "",
             };
-            (addr == connected, suffix)
+            (addr == connected, false, suffix)
         });
     }
 

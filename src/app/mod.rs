@@ -50,6 +50,7 @@ impl Views {
 pub struct App {
     state: State,
     demo: bool,
+    started: Instant,
     help: bool,
     theme: views::Theme,
     editor: Option<editor::Editor>,
@@ -90,6 +91,7 @@ impl App {
         let mut app = Self {
             state: State::new(config.saved_positions),
             demo: false,
+            started: Instant::now(),
             help: false,
             theme: views::Theme::from_env(),
             editor: None,

@@ -56,7 +56,7 @@ impl App {
             let x = area.x + (area.width - height.len() as u16 * 4 - 3) / 2;
             let number = BigText::builder()
                 .pixel_size(PixelSize::Quadrant)
-                .lines(vec![Line::from(height).fg(ACCENT)])
+                .lines(vec![Line::from(height.as_str()).fg(ACCENT)])
                 .build()
                 .unwrap();
             frame.render_widget(number, Rect::new(x, y, 24, 4));
@@ -71,7 +71,16 @@ impl App {
             );
         }
         let base = if big { 5 } else { 1 };
-        frame.render_widget(Paragraph::new(direction).fg(MINT).centered(), row(base));
+        frame.render_widget(
+            Paragraph::new(if big {
+                format!("{height} cm   ·   {direction}")
+            } else {
+                direction.into()
+            })
+            .fg(MINT)
+            .centered(),
+            row(base),
+        );
         self.draw_target(frame, row(base + 1));
     }
 

@@ -73,7 +73,11 @@ impl App {
         }
         let focus = self.state.current_view;
         let compact = is_compact(size);
-        if compact {
+        if !connected && focus == Views::DeviceList && !compact {
+            let [intro, list] = Layout::vertical([Length(5), Min(3)]).areas(body);
+            frame.render_widget(Paragraph::new("\n   Connect your desk\n\n   Select with ↑/↓ or j/k, then press Enter. Press r to scan again.").fg(ACCENT),intro);
+            self.draw_device_list(frame, list);
+        } else if compact {
             let content = if connected && focus != Views::Movement && body.height >= 5 {
                 let [summary, content] = Layout::vertical([Length(3), Min(2)]).areas(body);
                 self.draw_reading(frame, summary);
@@ -91,6 +95,12 @@ impl App {
             let [top, gauge, devices] =
                 Layout::vertical([Min(7), Length(2), Length(if expanded { 5 } else { 1 })])
                     .areas(body);
+            let top = if top.height > 13 {
+                let [_, center, _] = Layout::vertical([Fill(1), Length(13), Fill(1)]).areas(top);
+                center
+            } else {
+                top
+            };
             let [left, right] = Layout::horizontal([Percentage(60), Percentage(40)]).areas(top);
             self.draw_movement(frame, left);
             self.draw_positions(frame, right);
@@ -104,17 +114,29 @@ impl App {
         self.notifications
             .retain(|n| n.created.elapsed() < Duration::from_secs(5));
         if let Some(s) = self.state.status {
-            frame.render_widget(Paragraph::new(s.message()).yellow(), status);
+            use super::state::Status;
+            let phase = (self.started.elapsed().as_millis() / 200 % 4) as usize;
+            let icon = match s {
+                Status::Scanning | Status::Connecting => ["◐", "◓", "◑", "◒"][phase],
+                Status::Moving => ["·  ", "·· ", "···", " ··"][phase],
+                _ => " ",
+            };
+            frame.render_widget(
+                Paragraph::new(format!(" {icon} {}", s.message())).yellow(),
+                status,
+            );
         } else if let Some(n) = self.notifications.last() {
             frame.render_widget(
                 Paragraph::new(n.message.as_str()).fg(if n.error { Color::LightRed } else { MINT }),
                 status,
             );
         }
-        let global = if size.width < 77 {
+        let global = if compact {
             "Space Stop  Tab  ? Help  q Quit"
+        } else if !connected {
+            " [Tab] Focus  [1–3] Jump  [p] Theme  [?] Help  [q] Quit"
         } else {
-            " [Space] Stop    [Tab/Shift+Tab] Focus    [1-3] Jump    [?] Help    [q] Quit"
+            " [Space] Stop  [Tab] Focus  [1–3] Jump  [p] Theme  [?] Help  [q] Quit"
         };
         frame.render_widget(Paragraph::new(global).fg(ACCENT).bold(), keys);
         let hints = match focus {
@@ -130,9 +152,7 @@ impl App {
             }
             Views::SavedPositions => " [e] Edit  [Del] Delete  [↑↓/jk] Select",
             Views::DeviceList if self.demo => " Simulated desk • Bluetooth disabled",
-            Views::DeviceList => {
-                " [Enter] Connect  [r] Scan  [c] Retry  [f] Default  [i] Address  [↑↓] Select"
-            }
+            Views::DeviceList => " [Enter] Connect  [r] Scan  [c] Retry  [f] Default  [i] Address",
         };
         frame.render_widget(Paragraph::new(hints).fg(MUTED), actions);
         if let Some(editor) = &self.editor {

@@ -18,7 +18,11 @@ impl App {
         self.state
             .positions_list
             .draw(frame, area, "No presets • [a] Add", |item| {
-                (position.is_some_and(|p| p.position == item.height), "")
+                (
+                    position.is_some_and(|p| p.position == item.height),
+                    self.target == Some(item.height),
+                    "",
+                )
             });
     }
 }
