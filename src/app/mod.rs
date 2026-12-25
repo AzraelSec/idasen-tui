@@ -51,6 +51,7 @@ pub struct App {
     state: State,
     demo: bool,
     help: bool,
+    theme: views::Theme,
     editor: Option<editor::Editor>,
     default_mac: Option<String>,
     target: Option<u16>,
@@ -90,6 +91,7 @@ impl App {
             state: State::new(config.saved_positions),
             demo: false,
             help: false,
+            theme: views::Theme::from_env(),
             editor: None,
             default_mac: config.predefined_mac,
             target: None,
@@ -237,6 +239,10 @@ impl App {
             return;
         }
         match key.code {
+            Char('p') => {
+                self.theme = self.theme.next();
+                self.notify(format!("Theme · {:?}", self.theme), false);
+            }
             Char('?') => self.help = !self.help,
             Esc => self.help = false,
             _ if self.help => (),

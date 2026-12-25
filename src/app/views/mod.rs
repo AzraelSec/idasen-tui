@@ -1,3 +1,5 @@
+mod theme;
+pub(super) use theme::Theme;
 pub mod devices;
 pub mod movement;
 pub mod positions;
@@ -168,8 +170,9 @@ impl App {
             let area = popup(size, 52, 12);
             frame.render_widget(Clear, area);
             let inner = panel(frame, area, "Keyboard  /  Esc to close", true);
-            frame.render_widget(Paragraph::new(" Space          Stop from any panel\n Tab/Shift+Tab  Next/previous panel\n 1  Desk        u up • d down\n 2  Presets     Enter to move\n                a add • e edit • Del delete\n 3  Devices     r scan • Enter connect\n                f default • i address • c retry\n ↑↓ or j/k      Select a row\n q              Quit"),inner);
+            frame.render_widget(Paragraph::new(" Space          Stop from any panel\n Tab/Shift+Tab  Next/previous panel\n 1  Desk        u up • d down\n 2  Presets     Enter to move\n                a add • e edit • Del delete\n 3  Devices     r scan • Enter connect\n                f default • i address • c retry\n ↑↓ or j/k      Select a row\n p              Cycle theme\n q              Quit"),inner);
         }
+        self.theme.apply(frame.buffer_mut());
     }
 }
 
