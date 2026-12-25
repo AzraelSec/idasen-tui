@@ -2,7 +2,7 @@
 
 `idasen-tui` is a Rust-based TUI (Text-based User Interface) tool designed to manage the Idasen sitting-standing desk by Ikea. With this tool, you can conveniently control your desk, including listing available Bluetooth devices, connecting to your Idasen desk, managing favorite positions, and viewing real-time height adjustments.
 
-![Example screenshot](https://github.com/AzraelSec/idasen-tui/blob/main/assets/screen.png?raw=true)
+![Example screenshot](assets/screen.png)
 
 ## Features
 
@@ -35,13 +35,19 @@
 
 ## Usage
 
-Upon running `idasen-tui`, you will be presented with a text-based interface providing various options:
+Try the dashboard without Bluetooth with `cargo run -- --demo`. Demo mode simulates motion and keeps edits in memory. It never reads or writes your desk configuration.
 
-- Use tab/reverse tab to navigate through the sections.
-- Select a device with the arrow keys or `j` and `k`, then press Enter to connect.
-- Use `u` and `d` in Movement, or press Enter on a saved position.
-- Press Space to stop movement from any panel. Preset moves time out after 60 seconds.
-- Press `q` to quit.
+Use `Tab` and `Shift+Tab` to cycle panels or jump directly with `1`, `2`, and `3`. Below 70 columns or 18 rows, only the focused panel appears. Press `?` for help and `q` to quit outside the preset editor.
+
+**Press Space to stop movement from any panel.** Keep the desk's path clear. Preset moves time out after 60 seconds.
+
+| Panel | Controls |
+| --- | --- |
+| 1 · Desk | Press `u` to move up or `d` to move down. The gauge marks current height with ● and target height with ◇. |
+| 2 · Presets | Select with arrows or `j`/`k`. Enter starts movement. Use `a` to capture the current height, `e` to edit or Delete to request removal. |
+| 3 · Devices | Press `r` to scan, select with arrows or `j`/`k` and press Enter to connect. Use `i` to show the address, `f` to toggle the startup default and `c` to retry the last desk or default after a disconnect. |
+
+In the preset editor, Tab switches between name and height. Enter saves or confirms deletion and Esc cancels. Enter heights in centimeters from 62 to 127. The config stores hundredths of a centimeter.
 
 ## Configuration
 
