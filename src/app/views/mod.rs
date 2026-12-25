@@ -94,7 +94,9 @@ impl App {
             }
             Views::SavedPositions => " [e] Edit  [Del] Delete  [↑↓/jk] Select",
             Views::DeviceList if self.demo => " Simulated desk • Bluetooth disabled",
-            Views::DeviceList => " [r] Scan    [↑↓/jk] Select    [Enter] Connect",
+            Views::DeviceList => {
+                " [Enter] Connect  [r] Scan  [c] Retry  [f] Default  [i] Address  [↑↓] Select"
+            }
         };
         frame.render_widget(Paragraph::new(hints).fg(MUTED), actions);
         if let Some(editor) = &self.editor {
@@ -129,10 +131,10 @@ impl App {
                 keys,
             );
         } else if self.help {
-            let area = popup(size, 52, 11);
+            let area = popup(size, 52, 12);
             frame.render_widget(Clear, area);
             let inner = panel(frame, area, "Keyboard  /  Esc to close", true);
-            frame.render_widget(Paragraph::new(" Space          Stop from any panel\n Tab/Shift+Tab  Next/previous panel\n 1  Desk        u up • d down\n 2  Presets     Enter to move\n                a add • e edit • Del delete\n 3  Devices     r scan • Enter connect\n ↑↓ or j/k      Select a row\n q              Quit"),inner);
+            frame.render_widget(Paragraph::new(" Space          Stop from any panel\n Tab/Shift+Tab  Next/previous panel\n 1  Desk        u up • d down\n 2  Presets     Enter to move\n                a add • e edit • Del delete\n 3  Devices     r scan • Enter connect\n                f default • i address • c retry\n ↑↓ or j/k      Select a row\n q              Quit"),inner);
         }
     }
 }

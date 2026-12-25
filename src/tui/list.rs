@@ -76,7 +76,7 @@ impl<T: ListableItem> StatefulList<T> {
         frame: &mut Frame,
         area: Rect,
         empty: &str,
-        is_highlighted: impl Fn(&T) -> bool,
+        label: impl Fn(&T) -> (bool, &'static str),
     ) {
         if self.items.is_empty() {
             frame.render_widget(Paragraph::new(empty).alignment(Alignment::Center), area)
@@ -88,16 +88,14 @@ impl<T: ListableItem> StatefulList<T> {
                 .items
                 .iter()
                 .map(|i| {
+                    let (active, suffix) = label(i);
                     let row_str = format!(
-                        "{} {}",
-                        if is_highlighted(i) { "●" } else { " " },
-                        i.render_row()
+                        "{} {}{}",
+                        if active { "●" } else { " " },
+                        i.render_row(),
+                        suffix
                     );
-                    ListItem::new(row_str).style(if is_highlighted(i) {
-                        highlight_style
-                    } else {
-                        item_style
-                    })
+                    ListItem::new(row_str).style(if active { highlight_style } else { item_style })
                 })
                 .collect();
             let list = List::new(items)

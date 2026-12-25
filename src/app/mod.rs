@@ -57,6 +57,7 @@ pub struct App {
     notifications: Vec<Notification>,
     actions: UnboundedSender<AppAction>,
     preferred: Option<BDAddr>,
+    last_device: Option<BDAddr>,
 }
 
 impl App {
@@ -95,6 +96,7 @@ impl App {
             notifications: vec![],
             actions,
             preferred: None,
+            last_device: None,
         };
         match preferred {
             Ok(addr) => app.preferred = addr,
@@ -150,7 +152,7 @@ impl App {
                 self.state.current_view = Views::DeviceList;
                 self.state.connected_device = None;
                 self.state.position = None;
-                self.notify("Desk disconnected", true);
+                self.notify("Desk disconnected • [c] Reconnect", true);
                 return;
             }
             Update::Devices(devices) => {
@@ -166,7 +168,7 @@ impl App {
                         self.send(AppAction::Connect(device.peripheral));
                         return;
                     }
-                    self.notify("Configured desk not found", true);
+                    self.notify("Desk not found • [r] Scan again", true);
                 } else {
                     self.notify("Device scan complete", false);
                 }
@@ -179,10 +181,14 @@ impl App {
                 }
                 self.state.position = position;
                 self.state.connected_device = Some(addr);
+                self.last_device = Some(addr);
                 self.notify("Desk connected", false);
             }
             Update::Finished => {}
-            Update::Error(message) => self.notify(message, true),
+            Update::Error(message) => {
+                self.preferred = None;
+                self.notify(message, true);
+            }
         }
         self.target = None;
         self.state.status = None;
@@ -247,7 +253,23 @@ impl App {
                 (Views::Movement, Char('d')) if connected => {
                     self.send(AppAction::Move(MovingDirection::Down))
                 }
-                (Views::DeviceList, Char('r')) => self.send(AppAction::Scan),
+                (Views::DeviceList, Char('f')) if !self.demo => self.toggle_default(),
+                (Views::DeviceList, Char('i')) if !self.demo => {
+                    if let Some(device) = self.state.devices_list.get_selected() {
+                        self.notify(format!("Address: {}", device.peripheral.address()), false);
+                    }
+                }
+                (Views::DeviceList, Char('c')) if !connected => {
+                    self.preferred = self
+                        .last_device
+                        .or_else(|| self.default_mac.as_deref()?.parse().ok());
+                    if self.preferred.is_some() {
+                        self.send(AppAction::Scan);
+                    } else {
+                        self.notify("Select a device and press Enter", false);
+                    }
+                }
+                (Views::DeviceList, Char('r')) if !self.demo => self.send(AppAction::Scan),
                 (Views::DeviceList, Enter) => {
                     if let Some(device) = self.state.devices_list.get_selected().cloned() {
                         self.send(AppAction::Connect(device.peripheral));
@@ -390,5 +412,17 @@ mod tests {
             rx.try_recv(),
             Ok(AppAction::Move(MovingDirection::Stop))
         ));
+    }
+    #[test]
+    fn reconnect_scans_for_last_desk_only_on_request() {
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let mut app = App::new(Config::default(), tx);
+        app.apply(Update::Connected(BDAddr::default(), None));
+        app.apply(Update::Disconnected);
+        assert!(rx.try_recv().is_err());
+        app.handle_key(key(KeyCode::Char('c')));
+        assert!(matches!(rx.try_recv(), Ok(AppAction::Scan)));
+        app.apply(Update::Devices(vec![]));
+        assert!(app.preferred.is_none());
     }
 }

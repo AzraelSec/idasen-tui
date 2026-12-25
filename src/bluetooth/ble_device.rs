@@ -1,7 +1,4 @@
-use btleplug::{
-    api::{Peripheral as _, PeripheralProperties},
-    platform::Peripheral,
-};
+use btleplug::{api::Peripheral as _, api::PeripheralProperties, platform::Peripheral};
 
 use crate::tui::list::ListableItem;
 
@@ -23,10 +20,9 @@ impl BleDevice {
 
 impl ListableItem for BleDevice {
     fn render_row(&self) -> String {
-        format!(
-            "{} ({})",
-            self.properties.local_name.as_deref().unwrap_or("unknown"),
-            self.peripheral.address()
-        )
+        self.properties
+            .local_name
+            .clone()
+            .unwrap_or_else(|| "Unnamed device".into())
     }
 }
