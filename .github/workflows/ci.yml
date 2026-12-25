@@ -1,0 +1,39 @@
+name: Rust CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    name: Check, test, and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install Linux Bluetooth build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libdbus-1-dev pkg-config
+
+      - name: Set up stable Rust
+        run: rustup toolchain install stable --profile minimal --component rustfmt,clippy --no-self-update
+
+      - name: Check formatting
+        run: cargo +stable fmt --all -- --check
+
+      - name: Check syntax and types
+        run: cargo +stable check --all-targets
+
+      - name: Lint with Clippy
+        run: cargo +stable clippy --all-targets -- -D warnings
+
+      - name: Run tests
+        run: cargo +stable test --all-targets
+
+      - name: Build release binary
+        run: cargo +stable build --release
