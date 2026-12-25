@@ -43,6 +43,10 @@ The **Nordic** dashboard starts with a large height display and a full-width gau
 
 Below 70 columns or 18 rows, [Compact](assets/compact.png) shows the focused panel. At 44×12 it keeps the live height and gauge above presets or devices. Enlarge the terminal to return to the Nordic dashboard.
 
+Press `p` to cycle between Nordic, [Light](assets/light.png) and Terminal colors. Terminal uses your terminal's default background and ANSI colors. To choose startup colors, set `IDASEN_THEME` to `nordic`, `light` or `terminal`. For example, run `IDASEN_THEME=light cargo run -- --demo`. The layout and palette are independent.
+
+In Presets, ▸ marks the selected row, ● the current height and ◇ the target. Changing the selection alone leaves the desk in place.
+
 **Press Space to stop movement from any panel.** Keep the desk's path clear. Preset moves time out after 60 seconds.
 
 | Panel | Controls |
@@ -82,6 +86,10 @@ In the preset editor, Tab switches between name and height. Enter saves or confi
 ## Contributing
 
 Contributions are welcome! If you have any ideas for new features, improvements, or bug fixes, feel free to open an issue or submit a pull request.
+
+## Testing the interface
+
+Run `cargo test` to compare the rendered dashboard with the text snapshots in `src/app/snapshots/`. After an intentional layout change, run `UPDATE_IDASEN_SNAPSHOTS=1 cargo test dashboard_layouts_match_snapshots`, inspect the snapshot diff and rerun `cargo test` without the variable. Use demo mode to check colors and motion.
 
 ## Credits
 
