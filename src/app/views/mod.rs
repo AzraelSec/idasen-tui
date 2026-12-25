@@ -27,6 +27,21 @@ fn panel(frame: &mut Frame, area: Rect, title: &str, focused: bool) -> Rect {
     inner
 }
 
+fn is_compact(size: Rect) -> bool {
+    size.width < 70 || size.height < 18
+}
+
+fn section(frame: &mut Frame, area: Rect, title: &str, focused: bool) -> Rect {
+    let [heading, content] = Layout::vertical([Length(1), Min(0)]).areas(area);
+    let text = if focused {
+        format!(" ▸ {title}").fg(ACCENT).bold()
+    } else {
+        format!("   {title}").fg(MUTED)
+    };
+    frame.render_widget(Paragraph::new(text), heading);
+    content
+}
+
 impl App {
     pub(super) fn draw(&mut self, frame: &mut Frame) {
         let size = frame.size();
@@ -55,19 +70,34 @@ impl App {
             );
         }
         let focus = self.state.current_view;
-        if size.width < 70 || size.height < 18 {
+        let compact = is_compact(size);
+        if compact {
+            let content = if connected && focus != Views::Movement && body.height >= 5 {
+                let [summary, content] = Layout::vertical([Length(3), Min(2)]).areas(body);
+                self.draw_reading(frame, summary);
+                content
+            } else {
+                body
+            };
             match focus {
-                Views::Movement => self.draw_movement(frame, body),
-                Views::SavedPositions => self.draw_positions(frame, body),
-                Views::DeviceList => self.draw_device_list(frame, body),
+                Views::Movement => self.draw_movement(frame, content),
+                Views::SavedPositions => self.draw_positions(frame, content),
+                Views::DeviceList => self.draw_device_list(frame, content),
             }
         } else {
-            let [top, bottom] =
-                Layout::vertical([Min(9), Length(if connected { 6 } else { 9 })]).areas(body);
-            let [left, right] = Layout::horizontal([Percentage(55), Percentage(45)]).areas(top);
+            let expanded = !connected || focus == Views::DeviceList;
+            let [top, gauge, devices] =
+                Layout::vertical([Min(7), Length(2), Length(if expanded { 5 } else { 1 })])
+                    .areas(body);
+            let [left, right] = Layout::horizontal([Percentage(60), Percentage(40)]).areas(top);
             self.draw_movement(frame, left);
             self.draw_positions(frame, right);
-            self.draw_device_list(frame, bottom);
+            self.draw_gauge(frame, gauge);
+            if expanded {
+                self.draw_device_list(frame, devices);
+            } else {
+                self.device_summary(frame, devices);
+            }
         }
         self.notifications
             .retain(|n| n.created.elapsed() < Duration::from_secs(5));
@@ -89,6 +119,10 @@ impl App {
             _ if self.state.status.is_some() => "",
             Views::Movement if connected => " [u] Up    [d] Down",
             Views::Movement => " [3] Choose a desk",
+            Views::SavedPositions if compact && connected => {
+                " [Enter] Move  [a] Add  [e] Edit  [Del] Del"
+            }
+            Views::DeviceList if compact && !self.demo => " [Enter] Connect  [r] Scan  [f] Default",
             Views::SavedPositions if connected => {
                 " [a] Add  [e] Edit  [Del] Delete  [↑↓/jk] Select  [Enter] Move"
             }

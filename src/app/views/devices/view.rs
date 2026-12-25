@@ -1,9 +1,34 @@
-use crate::app::{views::panel, App, Views};
+use crate::app::{views::section, App, Views};
 use btleplug::api::Peripheral;
 use ratatui::{layout::Rect, Frame};
 impl App {
+    pub fn device_summary(&self, frame: &mut Frame, area: Rect) {
+        use ratatui::{style::Stylize, widgets::Paragraph};
+        let addr = self.state.connected_device;
+        let name = if self.demo {
+            "Desk 01 · Simulated"
+        } else {
+            self.state
+                .devices_list
+                .iter()
+                .find(|d| Some(d.peripheral.address()) == addr)
+                .and_then(|d| d.properties.local_name.as_deref())
+                .unwrap_or("Connected desk")
+        };
+        let suffix = if self.default_mac.as_deref().and_then(|m| m.parse().ok()) == addr {
+            " · Default"
+        } else {
+            ""
+        };
+        frame.render_widget(
+            Paragraph::new(format!("   3  Devices   /   {name}{suffix}"))
+                .fg(crate::app::views::MUTED),
+            area,
+        );
+    }
+
     pub fn draw_device_list(&mut self, frame: &mut Frame, area: Rect) {
-        let area = panel(
+        let area = section(
             frame,
             area,
             "3  Devices",

@@ -1,6 +1,6 @@
 use crate::{
     app::{
-        views::{panel, ACCENT, MINT},
+        views::{section, ACCENT, MINT},
         App, Views,
     },
     idasen::{Direction, MAX_HEIGHT, MIN_HEIGHT},
@@ -10,12 +10,15 @@ use tui_big_text::{BigText, PixelSize};
 
 impl App {
     pub fn draw_movement(&self, frame: &mut Frame, area: Rect) {
-        let area = panel(
+        let area = section(
             frame,
             area,
             "1  Desk",
             self.state.current_view == Views::Movement,
         );
+        self.draw_reading(frame, area);
+    }
+    pub fn draw_reading(&self, frame: &mut Frame, area: Rect) {
         let Some(p) = self.state.position else {
             let text = if self.state.connected_device.is_some() {
                 "Waiting for height"
@@ -25,15 +28,35 @@ impl App {
             frame.render_widget(Paragraph::new(text).centered(), area);
             return;
         };
+        let direction = match p.get_direction() {
+            Direction::Idle => "Idle",
+            Direction::Up => "↑ Moving up",
+            Direction::Down => "↓ Moving down",
+        };
+        let compact = crate::app::views::is_compact(frame.size());
+        if compact {
+            let [reading, gauge, target] =
+                ratatui::layout::Layout::vertical([ratatui::layout::Constraint::Length(1); 3])
+                    .areas(area);
+            frame.render_widget(
+                Paragraph::new(format!(" {:.2} cm    {direction}", p.position_to_cm()))
+                    .fg(MINT)
+                    .bold(),
+                reading,
+            );
+            self.draw_gauge(frame, gauge);
+            self.draw_target(frame, target);
+            return;
+        }
         let height = format!("{:.2}", p.position_to_cm());
-        let big = area.width >= 30 && area.height >= 9;
-        let y = area.y + area.height.saturating_sub(if big { 9 } else { 4 }) / 2;
+        let big = area.width >= 30 && area.height >= 7;
+        let y = area.y + area.height.saturating_sub(if big { 7 } else { 4 }) / 2;
         let row = |offset| Rect::new(area.x, y + offset, area.width, 1).intersection(area);
         if big {
             let x = area.x + (area.width - height.len() as u16 * 4 - 3) / 2;
             let number = BigText::builder()
                 .pixel_size(PixelSize::Quadrant)
-                .lines(vec![Line::from(height)])
+                .lines(vec![Line::from(height).fg(ACCENT)])
                 .build()
                 .unwrap();
             frame.render_widget(number, Rect::new(x, y, 24, 4));
@@ -48,6 +71,14 @@ impl App {
             );
         }
         let base = if big { 5 } else { 1 };
+        frame.render_widget(Paragraph::new(direction).fg(MINT).centered(), row(base));
+        self.draw_target(frame, row(base + 1));
+    }
+
+    pub fn draw_gauge(&self, frame: &mut Frame, area: Rect) {
+        let Some(p) = self.state.position else {
+            return;
+        };
         if area.width >= 14 {
             let width = area.width - 10;
             let index = |h: u16| {
@@ -73,15 +104,14 @@ impl App {
                 Paragraph::new(format!(" 62 {track} 127"))
                     .fg(ACCENT)
                     .centered(),
-                row(base),
+                area,
             );
         }
-        let direction = match p.get_direction() {
-            Direction::Idle => "Idle",
-            Direction::Up => "↑ Moving up",
-            Direction::Down => "↓ Moving down",
+    }
+    fn draw_target(&self, frame: &mut Frame, area: Rect) {
+        let Some(p) = self.state.position else {
+            return;
         };
-        frame.render_widget(Paragraph::new(direction).fg(MINT).centered(), row(base + 1));
         if let Some(h) = self.target {
             frame.render_widget(
                 Paragraph::new(format!(
@@ -91,7 +121,7 @@ impl App {
                 ))
                 .yellow()
                 .centered(),
-                row(base + 2),
+                area,
             );
         }
     }

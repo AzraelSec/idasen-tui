@@ -425,4 +425,37 @@ mod tests {
         app.apply(Update::Devices(vec![]));
         assert!(app.preferred.is_none());
     }
+    fn screen(app: &mut App, w: u16, h: u16) -> String {
+        let mut terminal = Terminal::new(TestBackend::new(w, h)).unwrap();
+        terminal.draw(|frame| app.draw(frame)).unwrap();
+        terminal
+            .backend()
+            .buffer()
+            .content
+            .iter()
+            .map(|cell| cell.symbol())
+            .collect()
+    }
+    #[test]
+    fn keeps_height_visible_when_switching_compact_panels() {
+        let (tx, _rx) = mpsc::unbounded_channel();
+        let mut app = App::new(Config::default(), tx);
+        app.apply(Update::Connected(
+            BDAddr::default(),
+            Some(crate::idasen::PositionSpeed {
+                position: 9450,
+                speed: 1,
+            }),
+        ));
+        assert!(screen(&mut app, 80, 24).contains("3  Devices   /"));
+        for label in ["2  Presets", "3  Devices", "1  Desk"] {
+            app.handle_key(key(KeyCode::Tab));
+            let small = screen(&mut app, 44, 12);
+            for expected in [label, "94.50 cm", "Space Stop"] {
+                assert!(small.contains(expected));
+            }
+        }
+        app.handle_key(key(KeyCode::BackTab));
+        assert!(screen(&mut app, 80, 24).contains("▸ 3  Devices"));
+    }
 }
