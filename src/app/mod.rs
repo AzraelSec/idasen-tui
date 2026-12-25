@@ -3,6 +3,8 @@ pub mod config;
 mod demo;
 mod editor;
 mod jobs;
+#[cfg(test)]
+mod snapshots;
 mod state;
 mod views;
 

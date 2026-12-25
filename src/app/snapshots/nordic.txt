@@ -1,0 +1,24 @@
+ IDÅSEN  /  DEMO                                                    ● Connected
+
+
+ ▸ 1  Desk                                         2  Presets
+
+
+            █▀█ ▟▀▙     █▀▀ ▟▀▜▖
+             ▗▛  ▄▛     ▀▀▙ █▗█▌                ▸ ● Sitting            72.50 cm
+             █  ▟▘▄  ▄  ▄ █ █▛▐▌                    Focus              90.00 cm
+             ▀  ▀▀▀  ▀  ▝▀▘ ▝▀▀   cm                Standing          110.00 cm
+
+               72.50 cm   ·   Idle
+
+
+
+
+
+
+  62 ━━━━━━━━━━━●────────────────────────────────────────────────────────── 127
+
+   3  Devices   /   Desk 01 · Simulated
+
+ [Space] Stop  [Tab] Focus  [1–3] Jump  [p] Theme  [?] Help  [q] Quit
+ [u] Up    [d] Down

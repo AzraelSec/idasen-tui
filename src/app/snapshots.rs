@@ -1,0 +1,42 @@
+use super::*;
+use crate::idasen::PositionSpeed;
+use ratatui::backend::TestBackend;
+
+fn snapshot(app: &mut App, name: &str, width: u16, height: u16) {
+    let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+    terminal.draw(|frame| app.draw(frame)).unwrap();
+    let mut text = String::new();
+    for row in terminal.backend().buffer().content.chunks(width.into()) {
+        let line: String = row.iter().map(|cell| cell.symbol()).collect();
+        text.push_str(line.trim_end());
+        text.push('\n');
+    }
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("src/app/snapshots")
+        .join(format!("{name}.txt"));
+    if std::env::var("UPDATE_IDASEN_SNAPSHOTS").as_deref() == Ok("1") {
+        std::fs::write(&path, &text).unwrap();
+    }
+    assert_eq!(std::fs::read_to_string(path).unwrap(), text, "{name}");
+}
+
+#[test]
+fn dashboard_layouts_match_snapshots() {
+    let (tx, _rx) = mpsc::unbounded_channel();
+    let mut app=App::new(serde_json::from_str(r#"{"saved_positions":[{"name":"Sitting","height":7250},{"name":"Focus","height":9000},{"name":"Standing","height":11000}]}"#).unwrap(),tx);
+    snapshot(&mut app, "disconnected", 80, 24);
+    app.demo = true;
+    app.apply(Update::Connected(
+        BDAddr::default(),
+        Some(PositionSpeed {
+            position: 7250,
+            speed: 0,
+        }),
+    ));
+    app.notifications.clear();
+    snapshot(&mut app, "nordic", 80, 24);
+    app.state.current_view = Views::SavedPositions;
+    app.state.positions_list.select(1);
+    app.target = Some(11000);
+    snapshot(&mut app, "compact", 44, 12);
+}

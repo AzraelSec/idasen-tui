@@ -1,0 +1,12 @@
+ IDÅSEN  /  DEMO                ● Connected
+ 72.50 cm    Idle
+  62 ━━━━━●──────────────────◇───────── 127
+         ◇ 110.00 cm • 37.50 cm left
+ ▸ 2  Presets
+  ● Sitting                        72.50 cm
+▸   Focus                          90.00 cm
+  ◇ Standing                      110.00 cm
+
+
+Space Stop  Tab  ? Help  q Quit
+ [Enter] Move  [a] Add  [e] Edit  [Del] Del
