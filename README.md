@@ -37,7 +37,11 @@
 
 Try the dashboard without Bluetooth with `cargo run -- --demo`. Demo mode simulates motion and keeps edits in memory. It never reads or writes your desk configuration.
 
-Use `Tab` and `Shift+Tab` to cycle panels or jump directly with `1`, `2`, and `3`. Below 70 columns or 18 rows, only the focused panel appears. Press `?` for help and `q` to quit outside the preset editor.
+Use `Tab` and `Shift+Tab` to cycle panels or jump directly with `1`, `2`, and `3`. Press `?` for help and `q` to quit outside the preset editor.
+
+The **Nordic** dashboard starts with a large height display and a full-width gauge. Once connected, Devices collapses to a single line. Press `3` to expand it.
+
+Below 70 columns or 18 rows, [Compact](assets/compact.png) shows the focused panel. At 44×12 it keeps the live height and gauge above presets or devices. Enlarge the terminal to return to the Nordic dashboard.
 
 **Press Space to stop movement from any panel.** Keep the desk's path clear. Preset moves time out after 60 seconds.
 
