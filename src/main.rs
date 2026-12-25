@@ -24,12 +24,20 @@ impl Drop for TerminalGuard {
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    let config = Config::load()?;
-    let manager = BleManager::new().await?;
+    let demo = std::env::args_os().skip(1).any(|arg| arg == "--demo");
+    let live = if demo {
+        None
+    } else {
+        Some((Config::load()?, BleManager::new().await?))
+    };
     enable_raw_mode()?;
     let _guard = TerminalGuard;
     let mut stdout = io::stdout();
     execute!(stdout, EnterAlternateScreen)?;
     let mut terminal = Terminal::new(CrosstermBackend::new(stdout))?;
-    App::run(manager, config, &mut terminal).await
+    if let Some((config, manager)) = live {
+        App::run(manager, config, &mut terminal).await
+    } else {
+        Ok(App::demo(&mut terminal)?)
+    }
 }

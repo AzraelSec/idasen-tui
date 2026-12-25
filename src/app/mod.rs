@@ -1,5 +1,6 @@
 mod actions;
 pub mod config;
+mod demo;
 mod jobs;
 mod state;
 mod views;
@@ -62,6 +63,7 @@ impl Views {
 
 pub struct App {
     state: State,
+    demo: bool,
     notifications: Vec<Notification>,
     actions: UnboundedSender<AppAction>,
     preferred: Option<BDAddr>,
@@ -91,6 +93,7 @@ impl App {
         let preferred = config.predefined_mac.map(|mac| mac.parse()).transpose();
         let mut app = Self {
             state: State::new(config.saved_positions),
+            demo: false,
             notifications: vec![],
             actions,
             preferred: None,
@@ -111,7 +114,7 @@ impl App {
             while let Ok(update) = updates.try_recv() {
                 self.apply(update);
             }
-            if self.actions.is_closed() {
+            if !self.demo && self.actions.is_closed() {
                 return Err(io::Error::other("Bluetooth worker stopped"));
             }
             terminal.draw(|frame| self.draw(frame))?;
