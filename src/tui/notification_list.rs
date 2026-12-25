@@ -1,67 +1,49 @@
-use std::cmp;
-
 use ratatui::{
     layout::{Alignment, Rect},
     style::{Style, Stylize},
-    text::Text,
-    widgets::{Block, BorderType, Borders, Clear, Paragraph, Wrap},
+    widgets::{Block, BorderType, Clear, Paragraph, Wrap},
     Frame,
 };
+use std::time::{Duration, Instant};
 
-use crate::app::jobs::notification_job::{Notification, NotificationType};
+pub struct Notification {
+    pub message: String,
+    pub error: bool,
+    pub created: Instant,
+}
 
-const MAX_ITEM_HEIGHT: u16 = 5;
-const MAX_ITEM_WIDTH: u16 = 45;
-
-const NOTIFICATION_MARGIN: u16 = 1;
-const NOTIFICATION_PADDING: u16 = 4; // note: this could probably be calculated
-
-pub struct NotificationList;
-
-impl NotificationList {
-    pub fn draw(window_frame: &mut Frame, to_show: Vec<Notification>) {
-        let items: Vec<(Paragraph, Rect)> = to_show
-            .into_iter()
-            .enumerate()
-            .map(|(idx, notification)| {
-                let text = Text::from(notification.message);
-                let paragraph = Paragraph::new(text.clone())
-                    .alignment(Alignment::Center)
-                    .wrap(Wrap::default())
-                    .block(
-                        Block::default()
-                            .title(match notification.kind {
-                                NotificationType::Info => "info",
-                                NotificationType::Error => "error!",
-                                NotificationType::Warning => "warning!",
-                            })
-                            .border_type(BorderType::Rounded)
-                            .borders(Borders::ALL)
-                            .border_style(match notification.kind {
-                                NotificationType::Info => Style::default().blue(),
-                                NotificationType::Warning => Style::default().yellow(),
-                                NotificationType::Error => Style::default().red(),
-                            }),
-                    );
-
-                let item_width =
-                    cmp::min(MAX_ITEM_WIDTH, (text.width() as u16) + NOTIFICATION_PADDING);
-                let item_height = cmp::min(MAX_ITEM_HEIGHT, (text.height() as u16) + NOTIFICATION_PADDING);
-
-                let frame = Rect::new(
-                    window_frame.size().width - item_width - NOTIFICATION_MARGIN,
-                    window_frame.size().height
-                        - ((idx as u16) + NOTIFICATION_MARGIN) * (item_height),
-                    item_width,
-                    item_height,
-                );
-                (paragraph, frame)
-            })
-            .collect();
-
-        for (paragraph, frame) in items.into_iter() {
-            window_frame.render_widget(Clear, frame);
-            window_frame.render_widget(paragraph, frame);
-        }
+pub fn draw(frame: &mut Frame, notifications: &mut Vec<Notification>) {
+    notifications.retain(|n| n.created.elapsed() < Duration::from_secs(5));
+    let area = frame.size();
+    let width = area.width.min(45);
+    for (i, n) in notifications
+        .iter()
+        .rev()
+        .take(usize::from(area.height / 5))
+        .enumerate()
+    {
+        let rect = Rect::new(
+            area.right() - width,
+            area.bottom() - 5 * (i as u16 + 1),
+            width,
+            5,
+        );
+        let (title, style) = if n.error {
+            ("error", Style::new().red())
+        } else {
+            ("info", Style::new().blue())
+        };
+        let block = Block::bordered()
+            .title(title)
+            .border_type(BorderType::Rounded)
+            .border_style(style);
+        frame.render_widget(Clear, rect);
+        frame.render_widget(
+            Paragraph::new(n.message.as_str())
+                .alignment(Alignment::Center)
+                .wrap(Wrap::default())
+                .block(block),
+            rect,
+        );
     }
 }

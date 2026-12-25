@@ -1,180 +1,190 @@
-use std::{
-    str::FromStr,
-    sync::{
-        atomic::{AtomicBool, Ordering},
-        mpsc::{self, Receiver, Sender},
-        Arc, Mutex,
-    },
-    thread,
-};
+use std::{pin::Pin, time::Duration};
 
-use btleplug::api::BDAddr;
+use btleplug::{
+    api::{BDAddr, Peripheral as _},
+    platform::Peripheral,
+};
+use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
+use tokio_stream::{Stream, StreamExt};
 
 use crate::{
-    app::{
-        actions::{AppAction, MovingDirection},
-        state::{State, Status},
-    },
-    bluetooth::manager::BleManager,
-    idasen::idasen::Idasen,
+    app::actions::{AppAction, MovingDirection},
+    bluetooth::{ble_device::BleDevice, manager::BleManager},
+    idasen::{Idasen, PositionSpeed},
 };
 
-use super::notification_job::{Notification, NotificationType};
-
-pub struct BackgroundJob {
-    idasen: Arc<Mutex<Option<Idasen>>>,
-    state: Arc<Mutex<State>>,
-    ble_manager: BleManager,
-    notification_sx: Sender<Notification>,
-    exit: Arc<AtomicBool>,
-
-    requests_rx: Receiver<AppAction>,
-    requests_sx: Sender<AppAction>,
+pub enum Update {
+    Devices(Vec<BleDevice>),
+    Connected(BDAddr, Option<PositionSpeed>),
+    ManualSent,
+    Disconnected,
+    Position(PositionSpeed),
+    Finished,
+    Error(String),
 }
 
-impl BackgroundJob {
-    pub fn new(
-        idasen: Arc<Mutex<Option<Idasen>>>,
-        state: Arc<Mutex<State>>,
-        ble_manager: BleManager,
-        notification_sx: Sender<Notification>,
-        exit: Arc<AtomicBool>,
-    ) -> Self {
-        let (requests_sx, requests_rx) = mpsc::channel::<AppAction>();
-        Self {
-            idasen,
-            state,
-            ble_manager,
-            notification_sx,
-            exit,
+type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
+type Positions = Pin<Box<dyn Stream<Item = PositionSpeed> + Send>>;
 
-            requests_rx,
-            requests_sx,
-        }
-    }
+struct Session {
+    desk: Idasen,
+    positions: Positions,
+}
 
-    pub fn get_sender(&self) -> Sender<AppAction> {
-        self.requests_sx.clone()
-    }
-
-    pub fn run(self) -> thread::JoinHandle<()> {
-        thread::spawn(|| self.main_logic())
-    }
-
-    #[tokio::main]
-    async fn main_logic(mut self) {
-        loop {
-            match self.requests_rx.recv() {
-                Ok(AppAction::Init(config)) => {
-                    if let Some(addr) = config.predefined_mac {
-                        if let Ok(addr) = BDAddr::from_str(&addr) {
-                            self.connect(addr).await
-                        } else {
-                            self.show_error("invalid mac address in config")
-                        }
-                    };
-                    self.update_devices().await;
-                }
-                Ok(AppAction::UpdateDevicesList) => self.update_devices().await,
-                Ok(AppAction::ConnectDevice(addr)) => self.connect(addr).await,
-                Ok(AppAction::StartMoving(direction)) => self.move_desk_to(direction).await,
-                Ok(AppAction::TearDown) => {
-                    self.tear_down().await;
-                    return;
-                }
-                _ => (),
+impl Session {
+    async fn connect(device: Peripheral) -> Result<Self> {
+        let desk = Idasen::new(device).await?;
+        let positions = match desk.position_and_speed_stream().await {
+            Ok(stream) => Box::pin(stream.fuse()),
+            Err(error) => {
+                let _ = desk.disconnect().await;
+                return Err(error.into());
             }
-        }
-    }
-
-    async fn update_devices(&mut self) {
-        {
-            self.state.lock().unwrap().status =
-                Status::Background("loading devices list...".to_string())
-        }
-
-        if let Ok(new_devices) = self.ble_manager.scan().await {
-            self.state.lock().unwrap().devices_list.set(new_devices);
-            self.show_notification(NotificationType::Info, "devices scan completed")
-        } else {
-            self.show_error("error in running bluetooth scan")
-        }
-
-        {
-            self.state.lock().unwrap().status = Status::Running;
-        }
-    }
-
-    async fn connect(&mut self, addr: BDAddr) {
-        {
-            self.state.lock().unwrap().status =
-                Status::Background("connecting to device...".to_string());
-        }
-
-        if let Ok(device) = self.ble_manager.find(addr).await {
-            let _idasen_val = match Idasen::new(device.peripheral).await {
-                Ok(x) => Some(x),
-                Err(_) => None,
-            };
-            let addr = _idasen_val
-                .as_ref()
-                .map_or(None, |device| Some(device.mac_addr));
-
-            *self.idasen.lock().unwrap() = _idasen_val;
-            self.state.lock().unwrap().connected_device = addr;
-
-            self.show_notification(NotificationType::Info, "device succesfully connected")
-        } else {
-            self.show_error("impossible to find the given device");
         };
-
-        self.state.lock().unwrap().status = Status::Running;
+        Ok(Self { desk, positions })
     }
 
-    // todo: handle errors with notifications
-    async fn move_desk_to(&mut self, direction: MovingDirection) {
-        if let Some(ref _idasen) = *self.idasen.lock().unwrap() {
-            match direction {
-                MovingDirection::ToHeight(height) => _idasen.move_to(height).await.unwrap(),
-                MovingDirection::Up => {
-                    {
-                        self.state.lock().unwrap().status =
-                            Status::Freezed("desk is moving...".to_string());
-                    }
-                    _idasen.up().await.unwrap();
-                    self.state.lock().unwrap().status = Status::Running;
+    async fn move_to(
+        &mut self,
+        height: u16,
+        actions: &mut UnboundedReceiver<AppAction>,
+        updates: &UnboundedSender<Update>,
+    ) -> Result<()> {
+        let movement = self.desk.move_to(height);
+        tokio::pin!(movement);
+        loop {
+            tokio::select! {
+                biased;
+                // The UI allows only Stop or shutdown while moving to a preset.
+                _ = actions.recv() => {
+                    self.desk.stop().await?;
+                    return Ok(());
                 }
-                MovingDirection::Down => _idasen.down().await.unwrap(),
-                // fix: this never takes place because the up/down ops are sync
-                // note: it would be nice if these operations occurred without awaiting
-                // them
-                MovingDirection::Stop => _idasen.stop().await.unwrap(),
+                result = &mut movement => return Ok(result?),
+                sample = self.positions.next() => {
+                    let Some(sample) = sample else {
+                        self.desk.stop().await?;
+                        return Err("Position stream ended".into());
+                    };
+                    let _ = updates.send(Update::Position(sample));
+                }
             }
         }
     }
 
-    async fn tear_down(&mut self) {
-        if let Some(ref _idasen) = *self.idasen.lock().unwrap() {
-            {
-                self.state.lock().unwrap().status = Status::Freezed("shutting down...".to_string())
-            }
-            if let Err(_) = _idasen.disconnect().await {
-                self.show_error("impossible to disconnect from device")
-            } else {
-                self.show_notification(NotificationType::Info, "device disconnected")
-            };
-            self.state.lock().unwrap().status = Status::Running;
+    async fn close(&mut self) -> Result<()> {
+        let stopped = self.desk.stop().await;
+        self.desk.disconnect().await?;
+        stopped?;
+        Ok(())
+    }
+}
+
+struct Worker {
+    manager: BleManager,
+    actions: UnboundedReceiver<AppAction>,
+    updates: UnboundedSender<Update>,
+    session: Option<Session>,
+}
+
+pub async fn run(
+    manager: BleManager,
+    actions: UnboundedReceiver<AppAction>,
+    updates: UnboundedSender<Update>,
+) -> Result<()> {
+    let mut worker = Worker {
+        manager,
+        actions,
+        updates,
+        session: None,
+    };
+    while let Some(action) = worker.next_action().await {
+        if worker.updates.is_closed() {
+            break;
         }
-        self.exit.swap(true, Ordering::Relaxed);
+        let result = worker.execute(action).await;
+        let update = result.unwrap_or_else(|error| Update::Error(error.to_string()));
+        if worker.updates.send(update).is_err() {
+            break;
+        }
+    }
+    if let Some(mut session) = worker.session {
+        session.close().await?;
+    }
+    Ok(())
+}
+
+impl Worker {
+    async fn next_action(&mut self) -> Option<AppAction> {
+        while let Some(session) = &mut self.session {
+            tokio::select! {
+                action = self.actions.recv() => return action,
+                sample = session.positions.next() => match sample {
+                    Some(sample) => {
+                        let _ = self.updates.send(Update::Position(sample));
+                    }
+                    None => {
+                        let _ = session.close().await;
+                        self.session = None;
+                        let _ = self.updates.send(Update::Disconnected);
+                    }
+                }
+            }
+        }
+        self.actions.recv().await
     }
 
-    fn show_error(&self, msg: &str) {
-        self.show_notification(NotificationType::Error, msg)
+    async fn execute(&mut self, action: AppAction) -> Result<Update> {
+        match action {
+            AppAction::Scan => Ok(Update::Devices(self.manager.scan().await?)),
+            AppAction::Connect(device) => self.connect(device).await,
+            AppAction::Move(direction) => {
+                let session = self.session.as_mut().ok_or("Desk disconnected")?;
+                let desk = &session.desk;
+                match direction {
+                    MovingDirection::Up => {
+                        desk.up().await?;
+                        return Ok(Update::ManualSent);
+                    }
+                    MovingDirection::Down => {
+                        desk.down().await?;
+                        return Ok(Update::ManualSent);
+                    }
+                    MovingDirection::Stop => desk.stop().await?,
+                    MovingDirection::ToHeight(height) => {
+                        session
+                            .move_to(height, &mut self.actions, &self.updates)
+                            .await?;
+                    }
+                }
+                Ok(Update::Finished)
+            }
+        }
     }
 
-    fn show_notification(&self, kind: NotificationType, msg: &str) {
-        let _ = self
-            .notification_sx
-            .send(Notification::new(kind, msg.to_string()));
+    async fn connect(&mut self, device: Peripheral) -> Result<Update> {
+        if self
+            .session
+            .as_ref()
+            .is_some_and(|s| s.desk.mac_addr == device.address())
+        {
+            return Ok(Update::Finished);
+        }
+        let mut new = Session::connect(device).await?;
+        if let Some(old) = &mut self.session {
+            if let Err(error) = old.close().await {
+                let _ = new.close().await;
+                return Err(error);
+            }
+        }
+        let addr = new.desk.mac_addr;
+
+        let initial =
+            tokio::time::timeout(Duration::from_secs(2), new.desk.position_and_speed()).await;
+        self.session = Some(new);
+        Ok(Update::Connected(
+            addr,
+            initial.ok().and_then(|sample| sample.ok()),
+        ))
     }
 }

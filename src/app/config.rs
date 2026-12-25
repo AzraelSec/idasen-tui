@@ -7,7 +7,7 @@ use super::state::SavedPosition;
 
 const CONFIG_PATH: &str = ".idasen-tui.json";
 
-#[derive(Clone, Default, Serialize, Deserialize, Debug)]
+#[derive(Default, Serialize, Deserialize, Debug)]
 pub struct Config {
     #[serde(default)]
     pub predefined_mac: Option<String>,

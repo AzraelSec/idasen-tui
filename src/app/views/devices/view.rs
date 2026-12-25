@@ -1,4 +1,5 @@
-use crossterm::event::KeyCode;
+use btleplug::api::Peripheral;
+
 use ratatui::{
     layout::Rect,
     style::{Style, Stylize},
@@ -7,12 +8,7 @@ use ratatui::{
 };
 
 use crate::{
-    app::{
-        actions::{AppAction, SelectionMove},
-        app::{App, Views},
-        state::Status,
-        ui_event_emitter::UIEvent,
-    },
+    app::{App, Views},
     tui::help_bar,
 };
 
@@ -23,7 +19,7 @@ impl DevicesListView {
         let mut buttons = vec![
             "q: quit".to_string(),
             "r: refresh".to_string(),
-            "h/j/k/l: move selection".to_string(),
+            "j/k: move selection".to_string(),
             "arrows: move selection".to_string(),
         ];
 
@@ -36,28 +32,8 @@ impl DevicesListView {
 }
 
 impl App {
-    pub fn handle_device_list_event(&mut self, ev: UIEvent) {
-        let state = self.get_current_state();
-        match ev {
-            UIEvent::KeyPress(ev) => match ev.code {
-                KeyCode::Char('r') => {
-                    if let Status::Running = state.status {
-                        self.start_action(AppAction::UpdateDevicesList)
-                    }
-                }
-                KeyCode::Enter => self.connect_selected(),
-                KeyCode::Up | KeyCode::Char('k') => self.move_device_selection(SelectionMove::Prev),
-                KeyCode::Down | KeyCode::Char('j') => {
-                    self.move_device_selection(SelectionMove::Next)
-                }
-                _ => (),
-            },
-            _ => (),
-        }
-    }
-
     pub fn draw_device_list(&mut self, frame: &mut Frame, view_area: Rect, bar_area: Rect) {
-        let mut state = self.get_current_state();
+        let state = &mut self.state;
 
         let mut container = Block::default()
             .title("Devices")
@@ -70,13 +46,16 @@ impl App {
 
         frame.render_widget(container.clone(), view_area);
 
-        let is_highlighted = state.devices_list.is_current_selected_highlighted();
+        let is_highlighted = state
+            .devices_list
+            .get_selected()
+            .is_some_and(|d| Some(d.peripheral.address()) == state.connected_device);
         state
             .devices_list
             .draw(frame, container.inner(view_area), |f| {
                 match state.connected_device {
                     None => false,
-                    Some(d) => f.properties.address == d,
+                    Some(d) => f.peripheral.address() == d,
                 }
             });
 

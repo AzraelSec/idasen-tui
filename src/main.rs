@@ -5,7 +5,7 @@ mod tui;
 
 use std::io;
 
-use app::{app::App, config::Config};
+use app::{config::Config, App};
 use bluetooth::manager::BleManager;
 use crossterm::{
     execute,
@@ -23,7 +23,7 @@ impl Drop for TerminalGuard {
 }
 
 #[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
+async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let config = Config::load()?;
     let manager = BleManager::new().await?;
     enable_raw_mode()?;
@@ -31,5 +31,5 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut stdout = io::stdout();
     execute!(stdout, EnterAlternateScreen)?;
     let mut terminal = Terminal::new(CrosstermBackend::new(stdout))?;
-    App::new(manager, config).run(&mut terminal).await
+    App::run(manager, config, &mut terminal).await
 }

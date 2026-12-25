@@ -1,4 +1,3 @@
-use crossterm::event::KeyCode;
 use ratatui::{
     layout::Rect,
     style::{Style, Stylize},
@@ -9,12 +8,8 @@ use ratatui::{
 use tui_big_text::{BigText, PixelSize};
 
 use crate::{
-    app::{
-        actions::MovingDirection,
-        app::{App, Views},
-        ui_event_emitter::UIEvent,
-    },
-    idasen::idasen::{Direction, PositionSpeed},
+    app::{App, Views},
+    idasen::{Direction, PositionSpeed},
     tui::help_bar,
 };
 
@@ -30,6 +25,7 @@ impl MovementView {
                     "q: quit".to_string(),
                     "u: up".to_string(),
                     "d: down".to_string(),
+                    "space: stop".to_string(),
                 ]
             } else {
                 vec!["q: quit".to_string()]
@@ -44,7 +40,6 @@ impl MovementView {
         is_focused: bool,
     ) {
         let direction_text = match position {
-            // fixme: it would be nice to substitute this with an arrow
             Some(ref p) => match p.get_direction() {
                 Direction::Up => "(up)",
                 Direction::Down => "(down)",
@@ -62,7 +57,7 @@ impl MovementView {
                 "???".to_string()
             })])
             .build()
-            .unwrap();
+            .expect("BigText requires lines, which are always supplied");
 
         let mut container = Block::default()
             .border_type(BorderType::Rounded)
@@ -75,31 +70,14 @@ impl MovementView {
 
         let inner_area = container.inner(area);
 
-        frame.render_widget(container.clone(), area);
+        frame.render_widget(container, area);
         frame.render_widget(movement_text, inner_area);
     }
 }
 
 impl App {
-    pub fn handle_movement_event(&mut self, ev: UIEvent) {
-        match ev {
-            UIEvent::KeyPress(ev) => match ev.code {
-                KeyCode::Char('u') => self.trigger_movement(MovingDirection::Up),
-                KeyCode::Char('d') => self.trigger_movement(MovingDirection::Down),
-                _ => (),
-            },
-            UIEvent::KeyRelease(ev) => match ev.code {
-                KeyCode::Char('u') | KeyCode::Char('d') => {
-                    self.trigger_movement(MovingDirection::Stop)
-                }
-                _ => (),
-            },
-            _ => (),
-        }
-    }
-
     pub fn draw_movement(&mut self, frame: &mut Frame, content_area: Rect, bar_area: Rect) {
-        let state = self.get_current_state();
+        let state = &self.state;
         MovementView::draw_movement_box(
             frame,
             content_area,

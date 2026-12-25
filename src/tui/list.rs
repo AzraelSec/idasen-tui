@@ -1,5 +1,3 @@
-use std::ops::Index;
-
 use ratatui::{
     layout::{Alignment, Rect},
     style::{Modifier, Style, Stylize},
@@ -9,7 +7,6 @@ use ratatui::{
 
 pub trait ListableItem {
     fn render_row(&self) -> String;
-    fn is_highlighted(&self) -> bool;
 }
 
 #[derive(Debug, Clone)]
@@ -30,73 +27,40 @@ impl<T: ListableItem> StatefulList<T> {
     }
 
     pub fn new() -> Self {
-        Self {
-            items: Vec::new(),
-            state: ListState::default(),
-        }
+        Self::with_items(Vec::new())
     }
 
     pub fn select_prev(&mut self) {
-        if self.items.is_empty() {
-            return;
+        if let Some(last) = self.items.len().checked_sub(1) {
+            let previous = self
+                .state
+                .selected()
+                .and_then(|i| i.checked_sub(1))
+                .unwrap_or(last);
+            self.state.select(Some(previous));
         }
-
-        let i = match self.state.selected() {
-            Some(idx) => {
-                if idx == 0 {
-                    self.items.len() - 1
-                } else {
-                    idx - 1
-                }
-            }
-            None => self.items.len() - 1,
-        };
-
-        self.state.select(Some(i))
     }
 
     pub fn select_next(&mut self) {
-        if self.items.is_empty() {
-            return;
+        if !self.items.is_empty() {
+            let next = self
+                .state
+                .selected()
+                .map_or(0, |i| (i + 1) % self.items.len());
+            self.state.select(Some(next));
         }
+    }
 
-        let i = match self.state.selected() {
-            Some(idx) => {
-                if idx >= self.items.len() - 1 {
-                    0
-                } else {
-                    idx + 1
-                }
-            }
-            None => 0,
-        };
-
-        self.state.select(Some(i))
+    pub fn iter(&self) -> std::slice::Iter<'_, T> {
+        self.items.iter()
     }
 
     pub fn get_selected(&self) -> Option<&T> {
-        if let Some(idx) = self.state.selected() {
-            self.items.get(idx)
-        } else {
-            None
-        }
-    }
-
-    pub fn is_current_selected_highlighted(&self) -> bool {
-        if let Some(idx) = self.state.selected() {
-            self.items.index(idx).is_highlighted()
-        } else {
-            false
-        }
+        self.items.get(self.state.selected()?)
     }
 
     pub fn set(&mut self, items: Vec<T>) {
-        self.items = items;
-        if self.items.is_empty() {
-            self.state.select(None)
-        } else {
-            self.state.select(Some(0))
-        }
+        *self = Self::with_items(items);
     }
 
     pub fn draw(&mut self, frame: &mut Frame, area: Rect, is_highlighted: impl Fn(&T) -> bool) {
@@ -122,15 +86,35 @@ impl<T: ListableItem> StatefulList<T> {
                 })
                 .collect();
             let list = List::new(items)
-                // .block(
-                //     Block::default()
-                //         .borders(Borders::ALL)
-                //         .border_type(BorderType::Rounded),
-                // )
                 .highlight_style(item_style.add_modifier(Modifier::BOLD | Modifier::REVERSED))
                 .highlight_symbol("> ");
 
             frame.render_stateful_widget(list, area, &mut self.state)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    impl ListableItem for u8 {
+        fn render_row(&self) -> String {
+            self.to_string()
+        }
+    }
+
+    #[test]
+    fn wraps_selection_and_resets_after_refresh() {
+        let mut list = StatefulList::with_items(vec![1u8, 2, 3]);
+        list.select_prev();
+        assert_eq!(list.get_selected(), Some(&3));
+        list.select_next();
+        assert_eq!(list.get_selected(), Some(&1));
+        list.set(vec![]);
+        list.select_prev();
+        list.select_next();
+        assert_eq!(list.get_selected(), None);
+        list.set(vec![4]);
+        assert_eq!(list.get_selected(), Some(&4));
     }
 }

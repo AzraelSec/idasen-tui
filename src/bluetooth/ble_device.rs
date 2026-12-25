@@ -1,5 +1,3 @@
-use std::error::Error;
-
 use btleplug::{
     api::{Peripheral as _, PeripheralProperties},
     platform::Peripheral,
@@ -14,7 +12,7 @@ pub struct BleDevice {
 }
 
 impl BleDevice {
-    pub async fn new(peripheral: Peripheral) -> Result<Self, Box<dyn Error>> {
+    pub async fn new(peripheral: Peripheral) -> btleplug::Result<Self> {
         let properties = peripheral.properties().await?.unwrap_or_default();
         Ok(Self {
             peripheral,
@@ -27,15 +25,8 @@ impl ListableItem for BleDevice {
     fn render_row(&self) -> String {
         format!(
             "{} ({})",
-            self.properties
-                .local_name
-                .clone()
-                .unwrap_or("unknown".to_owned()),
-            self.properties.address
+            self.properties.local_name.as_deref().unwrap_or("unknown"),
+            self.peripheral.address()
         )
-    }
-
-    fn is_highlighted(&self) -> bool {
-        false //self.is_connected
     }
 }

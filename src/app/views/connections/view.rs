@@ -8,7 +8,7 @@ use ratatui::{
 };
 
 use crate::{
-    app::app::{App, Views},
+    app::{App, Views},
     tui::help_bar,
 };
 
@@ -39,16 +39,13 @@ impl ConnectionsView {
             Line::from("Welcome to idasen-tui!"),
             Line::from(""),
             if let Some(addr) = connected_device {
-                Line::from(vec![
-                    "Connected Device: ".into(),
-                    addr.to_string().green(),
-                ])
+                Line::from(vec!["Connected Device: ".into(), addr.to_string().green()])
             } else {
                 Line::from(Span::from("Disconnected").red())
             },
         ];
 
-        if let None = connected_device {
+        if connected_device.is_none() {
             content.append(&mut vec![
                 Line::from(""),
                 Line::from("Select your Idåsen device using the Devices section"),
@@ -61,7 +58,7 @@ impl ConnectionsView {
 
 impl App {
     pub fn draw_connections(&mut self, frame: &mut Frame, view_area: Rect, bar_area: Rect) {
-        let state = self.get_current_state();
+        let state = &self.state;
         ConnectionsView::draw_connection_box(
             frame,
             view_area,
