@@ -74,6 +74,7 @@ impl Theme {
                 MINT | Green => ok,
                 Yellow => warning,
                 LightRed => error,
+                _ if cell.modifier.contains(ratatui::style::Modifier::REVERSED) => accent,
                 _ => text,
             };
         }

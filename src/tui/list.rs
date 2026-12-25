@@ -1,7 +1,7 @@
 use ratatui::{
     layout::{Alignment, Rect},
     style::{Modifier, Style, Stylize},
-    widgets::{List, ListItem, ListState, Paragraph},
+    widgets::{List, ListState, Paragraph},
     Frame,
 };
 
@@ -76,6 +76,7 @@ impl<T: ListableItem> StatefulList<T> {
         frame: &mut Frame,
         area: Rect,
         empty: &str,
+        gap: u16,
         label: impl Fn(&T) -> (bool, bool, &'static str),
     ) {
         if self.items.is_empty() {
@@ -84,13 +85,16 @@ impl<T: ListableItem> StatefulList<T> {
             let item_style = Style::default();
             let highlight_style = item_style.bold().green();
 
-            let items: Vec<ListItem> = self
+            let items: Vec<ratatui::text::Line> = self
                 .items
                 .iter()
-                .map(|i| {
+                .enumerate()
+                .map(|(index, i)| {
+                    let selected = self.state.selected() == Some(index);
                     let (active, target, suffix) = label(i);
                     let row_str = format!(
-                        "{} {}{}",
+                        "{} {} {}{}",
+                        if selected { "▸" } else { " " },
                         if target {
                             "◇"
                         } else if active {
@@ -101,20 +105,34 @@ impl<T: ListableItem> StatefulList<T> {
                         i.render_row(area.width.saturating_sub(4) as usize),
                         suffix
                     );
-                    ListItem::new(row_str).style(if target {
+                    let style = if target {
                         item_style.bold().yellow()
                     } else if active {
                         highlight_style
                     } else {
                         item_style
-                    })
+                    };
+                    let style = if selected {
+                        style.add_modifier(Modifier::BOLD | Modifier::REVERSED)
+                    } else {
+                        style
+                    };
+                    ratatui::text::Line::styled(row_str, style)
                 })
                 .collect();
-            let list = List::new(items)
-                .highlight_style(item_style.add_modifier(Modifier::BOLD | Modifier::REVERSED))
-                .highlight_symbol("▸ ");
-
-            frame.render_stateful_widget(list, area, &mut self.state)
+            if gap == 0 {
+                frame.render_stateful_widget(List::new(items), area, &mut self.state);
+            } else {
+                // Spacing is only requested when all rows fit without scrolling.
+                for (line, y) in items
+                    .into_iter()
+                    .zip((area.y..area.bottom()).step_by(usize::from(gap) + 1))
+                {
+                    let row = Rect::new(area.x, y, area.width, 1);
+                    let style = line.style;
+                    frame.render_widget(Paragraph::new(line).style(style), row);
+                }
+            }
         }
     }
 }

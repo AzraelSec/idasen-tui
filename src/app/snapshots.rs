@@ -74,3 +74,65 @@ fn focus_moves_between_surfaces_and_terminal_uses_dividers() {
     assert_eq!(b.get(44, 4).symbol(), "│");
     assert!(b.content.iter().all(|cell| cell.bg == Color::Reset));
 }
+
+#[test]
+fn preset_selection_survives_resizing_and_scrolls_into_view() {
+    let (tx, _rx) = mpsc::unbounded_channel();
+    let mut app = App::new(Config::default(), tx);
+    app.apply(Update::Connected(
+        BDAddr::default(),
+        Some(PositionSpeed {
+            position: 7250,
+            speed: 0,
+        }),
+    ));
+    app.state.current_view = Views::SavedPositions;
+    app.state.positions_list.set(
+        (0..10)
+            .map(|i| state::SavedPosition {
+                name: format!("Preset {i}"),
+                height: 7200 + i * 100,
+            })
+            .collect(),
+    );
+    app.state.positions_list.select_prev();
+    for (w, h) in [(44, 12), (70, 18), (80, 40), (80, 24), (12, 6)] {
+        let mut terminal = Terminal::new(TestBackend::new(w, h)).unwrap();
+        terminal.draw(|frame| app.draw(frame)).unwrap();
+        let text: String = terminal
+            .backend()
+            .buffer()
+            .content
+            .iter()
+            .map(|cell| cell.symbol())
+            .collect();
+        if w >= 44 {
+            assert!(text.contains("▸   Preset 9"), "{w}×{h}");
+        }
+    }
+}
+
+#[test]
+fn selection_highlight_stops_before_preset_spacing() {
+    use ratatui::style::Modifier;
+    let (tx, _rx) = mpsc::unbounded_channel();
+    let mut app = App::new(Config::default(), tx);
+    app.state.current_view = Views::SavedPositions;
+    app.state.positions_list.set(vec![state::SavedPosition {
+        name: "Standing".into(),
+        height: 11000,
+    }]);
+    let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+    terminal.draw(|frame| app.draw(frame)).unwrap();
+    let highlighted = terminal
+        .backend()
+        .buffer()
+        .content
+        .chunks(80)
+        .filter(|row| {
+            row.iter()
+                .any(|cell| cell.modifier.contains(Modifier::REVERSED))
+        })
+        .count();
+    assert_eq!(highlighted, 1);
+}

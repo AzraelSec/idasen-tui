@@ -46,7 +46,7 @@ impl App {
             "No desks found • [r] Scan"
         };
         let default = self.default_mac.as_deref().and_then(|m| m.parse().ok());
-        self.state.devices_list.draw(frame, area, empty, |item| {
+        self.state.devices_list.draw(frame, area, empty, 0, |item| {
             let addr = Some(item.peripheral.address());
             let suffix = match (addr == connected, addr == default) {
                 (true, true) => "  Connected · Default",
