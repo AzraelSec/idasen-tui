@@ -39,9 +39,9 @@ Try the dashboard without Bluetooth with `cargo run -- --demo`. Demo mode simula
 
 Use `Tab` and `Shift+Tab` to cycle panels or jump directly with `1`, `2`, and `3`. Press `?` for help and `q` to quit outside the preset editor.
 
-The **Nordic** dashboard starts with a large height display and a full-width gauge. Once connected, Devices collapses to a single line. Press `3` to expand it.
+The **Desk** panel groups the current height and gauge. A colored bar and ▸ in the heading mark the focused panel. The Terminal palette uses open dividers and the same focus marker. Once connected, Devices collapses to a summary. Press `3` to expand it.
 
-Below 70 columns or 18 rows, [Compact](assets/compact.png) shows the focused panel. At 44×12 it keeps the live height and gauge above presets or devices. Enlarge the terminal to return to the Nordic dashboard.
+Below 70 columns or 18 rows, [Compact](assets/compact.png) shows the focused panel. At 44×12 it keeps the live height and gauge above presets or devices. Enlarge the terminal to return to the full dashboard.
 
 Press `p` to cycle between Nordic, [Light](assets/light.png) and Terminal colors. Terminal uses your terminal's default background and ANSI colors. To choose startup colors, set `IDASEN_THEME` to `nordic`, `light` or `terminal`. For example, run `IDASEN_THEME=light cargo run -- --demo`. The layout and palette are independent.
 
