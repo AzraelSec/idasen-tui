@@ -35,7 +35,7 @@ impl State {
         Self {
             positions_list: StatefulList::with_items(positions),
             devices_list: StatefulList::new(),
-            current_view: Views::Connection,
+            current_view: Views::DeviceList,
             status: None,
             connected_device: None,
             position: None,

@@ -1,4 +1,110 @@
-pub mod connections;
 pub mod devices;
 pub mod movement;
 pub mod positions;
+
+use super::{App, Views};
+use ratatui::{
+    layout::{Constraint::*, Layout, Rect},
+    style::{Color, Stylize},
+    widgets::{Block, BorderType, Clear, Paragraph},
+    Frame,
+};
+use std::time::Duration;
+
+const ACCENT: Color = Color::Rgb(103, 212, 232);
+const MUTED: Color = Color::Rgb(155, 170, 187);
+const MINT: Color = Color::Rgb(131, 214, 163);
+
+fn panel(frame: &mut Frame, area: Rect, title: &str, focused: bool) -> Rect {
+    let block = Block::bordered().border_type(BorderType::Rounded);
+    let block = if focused {
+        block.title(format!(" ▸ {title} ")).fg(ACCENT).bold()
+    } else {
+        block.title(format!(" {title} ")).fg(MUTED)
+    };
+    let inner = block.inner(area);
+    frame.render_widget(block, area);
+    inner
+}
+
+impl App {
+    pub(super) fn draw(&mut self, frame: &mut Frame) {
+        let size = frame.size();
+        let [header, body, status, keys, actions] =
+            Layout::vertical([Length(1), Min(1), Length(1), Length(1), Length(1)]).areas(size);
+        let connected = self.state.connected_device.is_some();
+        let name = if self.demo {
+            " IDÅSEN  /  DEMO"
+        } else {
+            " IDÅSEN"
+        };
+        frame.render_widget(Paragraph::new(name).bold().fg(ACCENT), header);
+        let label = if connected {
+            "● Connected "
+        } else {
+            "○ Disconnected "
+        };
+        if header.width >= 32 {
+            frame.render_widget(
+                Paragraph::new(label).right_aligned().fg(if connected {
+                    MINT
+                } else {
+                    Color::Yellow
+                }),
+                header,
+            );
+        }
+        let focus = self.state.current_view;
+        if size.width < 70 || size.height < 18 {
+            match focus {
+                Views::Movement => self.draw_movement(frame, body),
+                Views::SavedPositions => self.draw_positions(frame, body),
+                Views::DeviceList => self.draw_device_list(frame, body),
+            }
+        } else {
+            let [top, bottom] =
+                Layout::vertical([Min(9), Length(if connected { 6 } else { 9 })]).areas(body);
+            let [left, right] = Layout::horizontal([Percentage(55), Percentage(45)]).areas(top);
+            self.draw_movement(frame, left);
+            self.draw_positions(frame, right);
+            self.draw_device_list(frame, bottom);
+        }
+        self.notifications
+            .retain(|n| n.created.elapsed() < Duration::from_secs(5));
+        if let Some(s) = self.state.status {
+            frame.render_widget(Paragraph::new(s.message()).yellow(), status);
+        } else if let Some(n) = self.notifications.last() {
+            frame.render_widget(
+                Paragraph::new(n.message.as_str()).fg(if n.error { Color::LightRed } else { MINT }),
+                status,
+            );
+        }
+        let global = if size.width < 77 {
+            "Space Stop  Tab  ? Help  q Quit"
+        } else {
+            " [Space] Stop    [Tab/Shift+Tab] Focus    [1-3] Jump    [?] Help    [q] Quit"
+        };
+        frame.render_widget(Paragraph::new(global).fg(ACCENT).bold(), keys);
+        let hints = match focus {
+            _ if self.state.status.is_some() => "",
+            Views::Movement if connected => " [u] Up    [d] Down",
+            Views::Movement => " [3] Choose a desk",
+            Views::SavedPositions if connected => " [↑↓/jk] Select    [Enter] Move",
+            Views::SavedPositions => " [↑↓/jk] Select",
+            Views::DeviceList if self.demo => " Simulated desk • Bluetooth disabled",
+            Views::DeviceList => " [r] Scan    [↑↓/jk] Select    [Enter] Connect",
+        };
+        frame.render_widget(Paragraph::new(hints).fg(MUTED), actions);
+        if self.help {
+            let area = popup(size, 52, 10);
+            frame.render_widget(Clear, area);
+            let inner = panel(frame, area, "Keyboard  /  Esc to close", true);
+            frame.render_widget(Paragraph::new(" Space          Stop from any panel\n Tab/Shift+Tab  Next/previous panel\n 1  Desk        u up • d down\n 2  Presets     Enter to move\n 3  Devices     r scan • Enter connect\n ↑↓ or j/k      Select a row\n q              Quit"),inner);
+        }
+    }
+}
+
+fn popup(size: Rect, w: u16, h: u16) -> Rect {
+    let [_, row, _] = Layout::vertical([Fill(1), Length(h), Fill(1)]).areas(size);
+    Layout::horizontal([Fill(1), Length(w), Fill(1)]).areas::<3>(row)[1]
+}

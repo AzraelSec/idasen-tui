@@ -11,22 +11,10 @@ use self::{
     jobs::background_job::{self, Update},
     state::{State, Status},
 };
-use crate::{
-    bluetooth::manager::BleManager,
-    tui::{
-        centered_rect::centered_rect_text,
-        notification_list::{self, Notification},
-    },
-};
+use crate::{bluetooth::manager::BleManager, tui::notification_list::Notification};
 use btleplug::api::{BDAddr, Peripheral};
 use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind};
-use ratatui::{
-    backend::Backend,
-    layout::{Alignment, Constraint, Direction, Layout},
-    text::Text,
-    widgets::{Block, BorderType, Clear, Paragraph},
-    Frame, Terminal,
-};
+use ratatui::{backend::Backend, Terminal};
 use std::{
     io,
     time::{Duration, Instant},
@@ -35,7 +23,6 @@ use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Views {
-    Connection,
     Movement,
     SavedPositions,
     DeviceList,
@@ -44,17 +31,15 @@ pub enum Views {
 impl Views {
     fn next(self) -> Self {
         match self {
-            Self::Connection => Self::Movement,
             Self::Movement => Self::SavedPositions,
             Self::SavedPositions => Self::DeviceList,
-            Self::DeviceList => Self::Connection,
+            Self::DeviceList => Self::Movement,
         }
     }
 
     fn previous(self) -> Self {
         match self {
-            Self::Connection => Self::DeviceList,
-            Self::Movement => Self::Connection,
+            Self::Movement => Self::DeviceList,
             Self::SavedPositions => Self::Movement,
             Self::DeviceList => Self::SavedPositions,
         }
@@ -64,6 +49,8 @@ impl Views {
 pub struct App {
     state: State,
     demo: bool,
+    help: bool,
+    target: Option<u16>,
     notifications: Vec<Notification>,
     actions: UnboundedSender<AppAction>,
     preferred: Option<BDAddr>,
@@ -94,6 +81,8 @@ impl App {
         let mut app = Self {
             state: State::new(config.saved_positions),
             demo: false,
+            help: false,
+            target: None,
             notifications: vec![],
             actions,
             preferred: None,
@@ -114,7 +103,7 @@ impl App {
             while let Ok(update) = updates.try_recv() {
                 self.apply(update);
             }
-            if !self.demo && self.actions.is_closed() {
+            if self.actions.is_closed() {
                 return Err(io::Error::other("Bluetooth worker stopped"));
             }
             terminal.draw(|frame| self.draw(frame))?;
@@ -145,6 +134,8 @@ impl App {
             }
             Update::Disconnected => {
                 self.state.status = None;
+                self.target = None;
+                self.state.current_view = Views::DeviceList;
                 self.state.connected_device = None;
                 self.state.position = None;
                 self.notify("Desk disconnected", true);
@@ -171,6 +162,9 @@ impl App {
             Update::ManualSent if self.state.status == Some(Status::Stopping) => return,
             Update::ManualSent => {}
             Update::Connected(addr, position) => {
+                if self.state.current_view == Views::DeviceList {
+                    self.state.current_view = Views::Movement;
+                }
                 self.state.position = position;
                 self.state.connected_device = Some(addr);
                 self.notify("Desk connected", false);
@@ -178,6 +172,7 @@ impl App {
             Update::Finished => {}
             Update::Error(message) => self.notify(message, true),
         }
+        self.target = None;
         self.state.status = None;
     }
 
@@ -185,7 +180,10 @@ impl App {
         self.state.status = match action {
             AppAction::Scan => Some(Status::Scanning),
             AppAction::Connect(_) => Some(Status::Connecting),
-            AppAction::Move(MovingDirection::ToHeight(_)) => Some(Status::Moving),
+            AppAction::Move(MovingDirection::ToHeight(h)) => {
+                self.target = Some(h);
+                Some(Status::Moving)
+            }
             AppAction::Move(MovingDirection::Stop) => Some(Status::Stopping),
             _ => Some(Status::Manual),
         };
@@ -213,6 +211,12 @@ impl App {
             return;
         }
         match key.code {
+            Char('?') => self.help = !self.help,
+            Esc => self.help = false,
+            _ if self.help => (),
+            Char('1') => self.state.current_view = Views::Movement,
+            Char('2') => self.state.current_view = Views::SavedPositions,
+            Char('3') => self.state.current_view = Views::DeviceList,
             Tab => self.state.current_view = self.state.current_view.next(),
             BackTab => self.state.current_view = self.state.current_view.previous(),
             _ if self.state.status.is_some() => (),
@@ -244,50 +248,6 @@ impl App {
             },
         }
     }
-    fn draw(&mut self, frame: &mut Frame) {
-        let layout = Layout::default()
-            .direction(Direction::Vertical)
-            .constraints([Constraint::Min(1), Constraint::Max(3)].as_ref())
-            .split(frame.size());
-
-        let (view_area, bar_area) = (layout[0], layout[1]);
-
-        let layout = Layout::default()
-            .direction(Direction::Horizontal)
-            .constraints([Constraint::Percentage(50), Constraint::Percentage(50)])
-            .split(view_area);
-        let (view_left_area, view_right_area) = (layout[0], layout[1]);
-
-        let layout = Layout::default()
-            .direction(Direction::Vertical)
-            .constraints([Constraint::Percentage(50), Constraint::Percentage(50)])
-            .split(view_left_area);
-        let (view_left_top_area, view_left_bottom_area) = (layout[0], layout[1]);
-
-        let layout = Layout::default()
-            .direction(Direction::Vertical)
-            .constraints([Constraint::Percentage(50), Constraint::Percentage(50)])
-            .split(view_right_area);
-        let (view_right_top_area, view_right_bottom_area) = (layout[0], layout[1]);
-
-        self.draw_connections(frame, view_left_top_area, bar_area);
-        self.draw_movement(frame, view_right_top_area, bar_area);
-        self.draw_positions(frame, view_left_bottom_area, bar_area);
-        self.draw_device_list(frame, view_right_bottom_area, bar_area);
-
-        if let Some(status) = self.state.status {
-            let reason = status.message();
-            let area = centered_rect_text(frame.size(), Text::from(reason));
-            frame.render_widget(Clear, area);
-            frame.render_widget(
-                Paragraph::new(reason)
-                    .alignment(Alignment::Center)
-                    .block(Block::bordered().border_type(BorderType::Rounded)),
-                area,
-            );
-        }
-        notification_list::draw(frame, &mut self.notifications);
-    }
 }
 
 #[cfg(test)]
@@ -304,18 +264,13 @@ mod tests {
     fn tab_cycles_in_both_directions_without_dispatching_commands() {
         let (tx, mut rx) = mpsc::unbounded_channel();
         let mut app = App::new(Config::default(), tx);
-        for view in [
-            Views::Movement,
-            Views::SavedPositions,
-            Views::DeviceList,
-            Views::Connection,
-        ] {
+        for view in [Views::Movement, Views::SavedPositions, Views::DeviceList] {
             app.handle_key(key(KeyCode::Tab));
             assert_eq!(app.state.current_view, view);
             assert_eq!(view.previous().next(), view);
         }
         app.handle_key(key(KeyCode::BackTab));
-        assert_eq!(app.state.current_view, Views::DeviceList);
+        assert_eq!(app.state.current_view, Views::SavedPositions);
         assert!(rx.try_recv().is_err());
     }
 
@@ -324,7 +279,6 @@ mod tests {
         let (tx, mut rx) = mpsc::unbounded_channel();
         let mut app = App::new(Config::default(), tx);
         app.apply(Update::Connected(BDAddr::default(), None));
-        app.handle_key(key(KeyCode::Tab));
         let mut up = key(KeyCode::Char('u'));
         app.handle_key(up);
         app.handle_key(key(KeyCode::Tab));
@@ -381,5 +335,39 @@ mod tests {
             let mut terminal = Terminal::new(TestBackend::new(w, h)).unwrap();
             terminal.draw(|frame| app.draw(frame)).unwrap();
         }
+    }
+    #[test]
+    fn shows_target_and_stops_with_help_open() {
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let mut app = App::new(Config::default(), tx);
+        app.apply(Update::Connected(
+            BDAddr::default(),
+            Some(crate::idasen::PositionSpeed {
+                position: 8000,
+                speed: 1,
+            }),
+        ));
+        app.send(AppAction::Move(MovingDirection::ToHeight(10000)));
+        for (w, h) in [(1, 1), (40, 12), (80, 24)] {
+            let mut terminal = Terminal::new(TestBackend::new(w, h)).unwrap();
+            terminal.draw(|f| app.draw(f)).unwrap();
+            if w >= 40 {
+                let text: String = terminal
+                    .backend()
+                    .buffer()
+                    .content
+                    .iter()
+                    .map(|c| c.symbol())
+                    .collect();
+                assert!(text.contains("20.00 cm left"));
+            }
+        }
+        app.handle_key(key(KeyCode::Char('?')));
+        app.handle_key(key(KeyCode::Char(' ')));
+        rx.try_recv().unwrap();
+        assert!(matches!(
+            rx.try_recv(),
+            Ok(AppAction::Move(MovingDirection::Stop))
+        ));
     }
 }

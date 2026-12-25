@@ -1,92 +1,98 @@
-use ratatui::{
-    layout::Rect,
-    style::{Style, Stylize},
-    text::Line,
-    widgets::{Block, BorderType, Borders, Padding},
-    Frame,
+use crate::{
+    app::{
+        views::{panel, ACCENT, MINT},
+        App, Views,
+    },
+    idasen::{Direction, MAX_HEIGHT, MIN_HEIGHT},
 };
+use ratatui::{layout::Rect, style::Stylize, text::Line, widgets::Paragraph, Frame};
 use tui_big_text::{BigText, PixelSize};
 
-use crate::{
-    app::{App, Views},
-    idasen::{Direction, PositionSpeed},
-    tui::help_bar,
-};
-
-struct MovementView;
-
-impl MovementView {
-    fn draw_help_bar(frame: &mut Frame, area: Rect, is_connected: bool) {
-        help_bar::draw(
+impl App {
+    pub fn draw_movement(&self, frame: &mut Frame, area: Rect) {
+        let area = panel(
             frame,
             area,
-            if is_connected {
-                vec![
-                    "q: quit".to_string(),
-                    "u: up".to_string(),
-                    "d: down".to_string(),
-                    "space: stop".to_string(),
-                ]
-            } else {
-                vec!["q: quit".to_string()]
-            },
-        )
-    }
-
-    fn draw_movement_box(
-        frame: &mut Frame,
-        area: Rect,
-        position: Option<PositionSpeed>,
-        is_focused: bool,
-    ) {
-        let direction_text = match position {
-            Some(ref p) => match p.get_direction() {
-                Direction::Up => "(up)",
-                Direction::Down => "(down)",
-                Direction::Idle => "",
-            },
-            None => "",
-        };
-
-        let movement_text = BigText::builder()
-            .pixel_size(PixelSize::Quadrant)
-            .style(Style::new().blue())
-            .lines(vec![Line::from(if let Some(ref v) = position {
-                format!("{:.2}cm {}", v.position_to_cm(), direction_text)
-            } else {
-                "???".to_string()
-            })])
-            .build()
-            .expect("BigText requires lines, which are always supplied");
-
-        let mut container = Block::default()
-            .border_type(BorderType::Rounded)
-            .borders(Borders::ALL)
-            .padding(Padding::new(4, 4, 2, 2))
-            .title("Movement");
-        if is_focused {
-            container = container.border_style(Style::new().bold().light_red());
-        }
-
-        let inner_area = container.inner(area);
-
-        frame.render_widget(container, area);
-        frame.render_widget(movement_text, inner_area);
-    }
-}
-
-impl App {
-    pub fn draw_movement(&mut self, frame: &mut Frame, content_area: Rect, bar_area: Rect) {
-        let state = &self.state;
-        MovementView::draw_movement_box(
-            frame,
-            content_area,
-            state.position,
-            state.current_view == Views::Movement,
+            "1  Desk",
+            self.state.current_view == Views::Movement,
         );
-
-        if state.current_view == Views::Movement {
-            MovementView::draw_help_bar(frame, bar_area, state.connected_device.is_some())
+        let Some(p) = self.state.position else {
+            let text = if self.state.connected_device.is_some() {
+                "Waiting for height"
+            } else {
+                "[3] Connect a desk"
+            };
+            frame.render_widget(Paragraph::new(text).centered(), area);
+            return;
+        };
+        let height = format!("{:.2}", p.position_to_cm());
+        let big = area.width >= 30 && area.height >= 9;
+        let y = area.y + area.height.saturating_sub(if big { 9 } else { 4 }) / 2;
+        let row = |offset| Rect::new(area.x, y + offset, area.width, 1).intersection(area);
+        if big {
+            let x = area.x + (area.width - height.len() as u16 * 4 - 3) / 2;
+            let number = BigText::builder()
+                .pixel_size(PixelSize::Quadrant)
+                .lines(vec![Line::from(height)])
+                .build()
+                .unwrap();
+            frame.render_widget(number, Rect::new(x, y, 24, 4));
+            frame.render_widget(
+                Paragraph::new("cm").fg(ACCENT),
+                Rect::new(area.right() - (x - area.x) - 2, y + 3, 2, 1),
+            );
+        } else {
+            frame.render_widget(
+                Paragraph::new(format!("{height} cm")).bold().centered(),
+                row(0),
+            );
+        }
+        let base = if big { 5 } else { 1 };
+        if area.width >= 14 {
+            let width = area.width - 10;
+            let index = |h: u16| {
+                u32::from(h.clamp(MIN_HEIGHT, MAX_HEIGHT) - MIN_HEIGHT) * u32::from(width - 1)
+                    / u32::from(MAX_HEIGHT - MIN_HEIGHT)
+            };
+            let current = index(p.position);
+            let target = self.target.map(index);
+            let track: String = (0..u32::from(width))
+                .map(|i| {
+                    if i == current {
+                        '●'
+                    } else if Some(i) == target {
+                        '◇'
+                    } else if i < current {
+                        '━'
+                    } else {
+                        '─'
+                    }
+                })
+                .collect();
+            frame.render_widget(
+                Paragraph::new(format!(" 62 {track} 127"))
+                    .fg(ACCENT)
+                    .centered(),
+                row(base),
+            );
+        }
+        let direction = match p.get_direction() {
+            Direction::Idle => "Idle",
+            Direction::Up => "↑ Moving up",
+            Direction::Down => "↓ Moving down",
+        };
+        frame.render_widget(Paragraph::new(direction).fg(MINT).centered(), row(base + 1));
+        if let Some(h) = self.target {
+            frame.render_widget(
+                Paragraph::new(format!(
+                    "◇ {:.2} cm • {:.2} cm left",
+                    h as f32 / 100.,
+                    p.position.abs_diff(h) as f32 / 100.
+                ))
+                .yellow()
+                .centered(),
+                row(base + 2),
+            );
         }
     }
 }

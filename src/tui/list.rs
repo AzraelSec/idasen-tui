@@ -63,21 +63,28 @@ impl<T: ListableItem> StatefulList<T> {
         *self = Self::with_items(items);
     }
 
-    pub fn draw(&mut self, frame: &mut Frame, area: Rect, is_highlighted: impl Fn(&T) -> bool) {
+    pub fn draw(
+        &mut self,
+        frame: &mut Frame,
+        area: Rect,
+        empty: &str,
+        is_highlighted: impl Fn(&T) -> bool,
+    ) {
         if self.items.is_empty() {
-            frame.render_widget(
-                Paragraph::new("no items").alignment(Alignment::Center),
-                area,
-            )
+            frame.render_widget(Paragraph::new(empty).alignment(Alignment::Center), area)
         } else {
             let item_style = Style::default();
-            let highlight_style = item_style.bold().black().on_green();
+            let highlight_style = item_style.bold().green();
 
             let items: Vec<ListItem> = self
                 .items
                 .iter()
                 .map(|i| {
-                    let row_str = i.render_row();
+                    let row_str = format!(
+                        "{} {}",
+                        if is_highlighted(i) { "●" } else { " " },
+                        i.render_row()
+                    );
                     ListItem::new(row_str).style(if is_highlighted(i) {
                         highlight_style
                     } else {
