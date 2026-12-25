@@ -13,22 +13,23 @@ use crossterm::{
 };
 use ratatui::{backend::CrosstermBackend, Terminal};
 
-#[tokio::main]
-async fn main() {
-    let ble_manager = BleManager::new().await.unwrap();
+struct TerminalGuard;
 
-    let mut stdout = &io::stdout();
-    enable_raw_mode().unwrap();
-    execute!(stdout, EnterAlternateScreen).unwrap();
-
-    let backend = CrosstermBackend::new(stdout);
-    let mut terminal = Terminal::new(backend).unwrap();
-
-    let app = App::new(ble_manager, Config::load());
-    app.run(&mut terminal).await.unwrap();
-
-    disable_raw_mode().unwrap();
-    execute!(stdout, LeaveAlternateScreen).unwrap();
-    terminal.show_cursor().unwrap();
+impl Drop for TerminalGuard {
+    fn drop(&mut self) {
+        let _ = disable_raw_mode();
+        let _ = execute!(io::stdout(), LeaveAlternateScreen, crossterm::cursor::Show);
+    }
 }
 
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let config = Config::load()?;
+    let manager = BleManager::new().await?;
+    enable_raw_mode()?;
+    let _guard = TerminalGuard;
+    let mut stdout = io::stdout();
+    execute!(stdout, EnterAlternateScreen)?;
+    let mut terminal = Terminal::new(CrosstermBackend::new(stdout))?;
+    App::new(manager, config).run(&mut terminal).await
+}
