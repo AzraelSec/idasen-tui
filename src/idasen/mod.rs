@@ -1,6 +1,8 @@
 #[cfg(test)]
 mod calibration;
 #[cfg(test)]
+mod controller;
+#[cfg(test)]
 mod simulator;
 /*
  * Original code adapted from Idasen

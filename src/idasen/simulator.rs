@@ -3,12 +3,7 @@
 use super::{PositionSpeed, MAX_HEIGHT, MIN_HEIGHT};
 use std::collections::VecDeque;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Drive {
-    Up,
-    Down,
-    Stop,
-}
+use super::controller::Drive;
 
 pub struct Simulator {
     position: f64,
@@ -21,6 +16,7 @@ pub struct Simulator {
     pub down_speed: f64,
     pub acceleration: f64,
     pub braking: f64,
+    pub encoder: bool,
 }
 
 impl Simulator {
@@ -36,6 +32,7 @@ impl Simulator {
             down_speed: 420.,
             acceleration: 460.,
             braking: 4200.,
+            encoder: true,
         }
     }
 
@@ -46,7 +43,11 @@ impl Simulator {
     pub fn sample(&self) -> PositionSpeed {
         PositionSpeed {
             position: self.position.round() as u16,
-            speed: self.velocity.round() as i16,
+            speed: if self.encoder {
+                (self.velocity * (6208. / 420.) / 16.).round() as i16 * 16
+            } else {
+                self.velocity.round() as i16
+            },
         }
     }
 
@@ -86,7 +87,7 @@ mod tests {
         let mut desk = Simulator::new(7000);
         desk.command(Drive::Up);
         assert_eq!(desk.advance(60).position, 7000);
-        assert_eq!(desk.advance(1000).speed, 420);
+        assert_eq!(desk.advance(1000).speed, 6208);
         desk.command(Drive::Stop);
         let before = desk.sample().position;
         assert!(desk.advance(120).speed > 0);
