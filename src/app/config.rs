@@ -7,8 +7,19 @@ use super::state::SavedPosition;
 
 const CONFIG_PATH: &str = ".idasen-tui.json";
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Theme {
+    Nordic,
+    Light,
+    #[default]
+    Terminal,
+}
+
 #[derive(Default, Serialize, Deserialize, Debug)]
 pub struct Config {
+    #[serde(default)]
+    pub theme: Theme,
     #[serde(default)]
     pub predefined_mac: Option<String>,
     #[serde(default)]
@@ -73,6 +84,31 @@ mod tests {
             serde_json::from_str(r#"{"saved_positions":[{"name":"sit","height":6691}]}"#).unwrap();
         assert_eq!(config.saved_positions[0].height, 6691);
         assert!(config.predefined_mac.is_none());
+        assert_eq!(config.theme, Theme::Terminal);
+        assert_eq!(Config::default().theme, Theme::Terminal);
+    }
+
+    #[test]
+    fn round_trips_supported_themes() {
+        for (name, theme) in [
+            ("nordic", Theme::Nordic),
+            ("light", Theme::Light),
+            ("terminal", Theme::Terminal),
+        ] {
+            let config: Config = serde_json::from_value(serde_json::json!({"theme":name})).unwrap();
+            assert_eq!(config.theme, theme);
+            assert_eq!(serde_json::to_value(config).unwrap()["theme"], name);
+        }
+    }
+
+    #[test]
+    fn unknown_theme_lists_choices() {
+        let error = serde_json::from_str::<Config>(r#"{"theme":"blue"}"#)
+            .unwrap_err()
+            .to_string();
+        for choice in ["nordic", "light", "terminal"] {
+            assert!(error.contains(choice));
+        }
     }
 
     #[test]
@@ -80,6 +116,7 @@ mod tests {
         let path = std::env::temp_dir().join(format!("idasen-{}.json", std::process::id()));
         let mut config: Config =
             serde_json::from_str(r#"{"saved_positions":[{"name":"Desk","height":7300}]}"#).unwrap();
+        config.theme = Theme::Light;
         config.save_to(&path).unwrap();
         assert_eq!(
             Config::load_from(&path).unwrap().saved_positions[0].height,
@@ -87,7 +124,9 @@ mod tests {
         );
         config.saved_positions.clear();
         config.save_to(&path).unwrap();
-        assert!(Config::load_from(&path).unwrap().saved_positions.is_empty());
+        let saved = Config::load_from(&path).unwrap();
+        assert!(saved.saved_positions.is_empty());
+        assert_eq!(saved.theme, Theme::Light);
         fs::remove_file(path).unwrap();
     }
 }

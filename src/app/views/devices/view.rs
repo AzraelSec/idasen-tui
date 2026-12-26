@@ -66,6 +66,7 @@ impl App {
         let addr = device.peripheral.address();
         let same = self.default_mac.as_deref().and_then(|m| m.parse().ok()) == Some(addr);
         let config = crate::app::config::Config {
+            theme: self.theme,
             predefined_mac: (!same).then(|| addr.to_string()),
             saved_positions: self.state.positions_list.iter().cloned().collect(),
         };

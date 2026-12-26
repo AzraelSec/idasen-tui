@@ -95,7 +95,7 @@ impl App {
             demo: false,
             started: Instant::now(),
             help: false,
-            theme: views::Theme::from_env(),
+            theme: config.theme,
             editor: None,
             default_mac: config.predefined_mac,
             target: None,
@@ -254,10 +254,6 @@ impl App {
             return;
         }
         match key.code {
-            Char('p') => {
-                self.theme = self.theme.next();
-                self.notify(format!("Theme · {:?}", self.theme), false);
-            }
             Char('?') => self.help = !self.help,
             Esc => self.help = false,
             _ if self.help => (),
@@ -502,5 +498,16 @@ mod tests {
             assert!(rx.try_recv().is_err());
             assert!(screen(&mut app, 80, 24).contains("Stop failed"));
         }
+    }
+
+    #[test]
+    fn configured_theme_stays_fixed_when_p_is_pressed() {
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let config = serde_json::from_str(r#"{"theme":"terminal"}"#).unwrap();
+        let mut app = App::new(config, tx);
+        app.handle_key(key(KeyCode::Char('p')));
+        assert_eq!(app.theme, config::Theme::Terminal);
+        assert!(app.notifications.is_empty());
+        assert!(rx.try_recv().is_err());
     }
 }

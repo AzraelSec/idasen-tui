@@ -88,6 +88,7 @@ impl App {
                     return;
                 }
                 if self.persist(Config {
+                    theme: self.theme,
                     predefined_mac: self.default_mac.clone(),
                     saved_positions: items,
                 }) {

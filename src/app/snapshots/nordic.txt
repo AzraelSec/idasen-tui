@@ -20,5 +20,5 @@
    3  Devices   /   Desk 01 · Simulated
 
 ────────────────────────────────────────────────────────────────────────────────
- [Space] Stop  [Tab] Focus  [1–3] Jump  [p] Theme  [?] Help  [q] Quit
+ [Space] Stop  [Tab] Focus  [1–3] Jump  [?] Help  [q] Quit
  [u] Up    [d] Down

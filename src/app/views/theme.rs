@@ -1,34 +1,10 @@
-use super::{ACCENT, MINT, MUTED};
+use super::{Theme, ACCENT, MINT, MUTED};
 use ratatui::{
     buffer::Buffer,
     style::Color::{self, *},
 };
 
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub(in crate::app) enum Theme {
-    #[default]
-    Nordic,
-    Light,
-    Terminal,
-}
-
 impl Theme {
-    pub(in crate::app) fn from_env() -> Self {
-        match std::env::var("IDASEN_THEME").as_deref() {
-            Ok("light") => Self::Light,
-            Ok("terminal") => Self::Terminal,
-            _ => Self::Nordic,
-        }
-    }
-
-    pub(in crate::app) fn next(self) -> Self {
-        match self {
-            Self::Nordic => Self::Light,
-            Self::Light => Self::Terminal,
-            Self::Terminal => Self::Nordic,
-        }
-    }
-
     pub(super) fn surface(self, focused: bool) -> Color {
         match (self, focused) {
             (Self::Nordic, true) => Rgb(26, 48, 61),
@@ -86,7 +62,7 @@ mod tests {
     use super::*;
     use ratatui::layout::Rect;
     #[test]
-    fn cycles_palettes_and_respects_terminal_defaults() {
+    fn applies_palettes_and_respects_terminal_defaults() {
         let mut b = Buffer::empty(Rect::new(0, 0, 2, 1));
         for theme in [Theme::Nordic, Theme::Light, Theme::Terminal] {
             b.reset();
@@ -99,6 +75,5 @@ mod tests {
                 assert_ne!(b.content[1].fg, b.content[1].bg);
             }
         }
-        assert_eq!(Theme::Nordic.next().next().next(), Theme::Nordic);
     }
 }

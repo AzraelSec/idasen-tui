@@ -5,6 +5,7 @@ use state::SavedPosition;
 impl App {
     pub fn demo<B: Backend>(terminal: &mut Terminal<B>) -> io::Result<()> {
         let config = Config {
+            theme: config::Theme::Nordic,
             predefined_mac: None,
             saved_positions: [("Sitting", 7250), ("Focus", 9000), ("Standing", 11000)]
                 .into_iter()

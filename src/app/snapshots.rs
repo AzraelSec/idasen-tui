@@ -24,9 +24,9 @@ fn snapshot(app: &mut App, name: &str, width: u16, height: u16) {
 fn dashboard_layouts_match_snapshots() {
     let (tx, _rx) = mpsc::unbounded_channel();
     let mut app=App::new(serde_json::from_str(r#"{"saved_positions":[{"name":"Sitting","height":7250},{"name":"Focus","height":9000},{"name":"Standing","height":11000}]}"#).unwrap(),tx);
-    app.theme = views::Theme::Nordic;
     snapshot(&mut app, "disconnected", 80, 24);
     app.demo = true;
+    app.theme = views::Theme::Nordic;
     app.apply(Update::Connected(
         BDAddr::default(),
         Some(PositionSpeed {
