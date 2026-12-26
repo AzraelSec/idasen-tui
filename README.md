@@ -47,6 +47,8 @@ In Presets, ▸ marks the selected row, ● the nearest preset within 1 mm of th
 
 **Press Space to stop movement from any panel.** Keep the desk's path clear. Preset moves time out after 60 seconds.
 
+The desk may make up to two short corrections after stopping to get within 1 mm of the preset. If it misses, the warning shows the final height, target, and reason. A negative difference means the desk stopped below the target.
+
 | Panel | Controls |
 | --- | --- |
 | 1 · Desk | Press `u` to move up or `d` to move down. The gauge marks current height with ● and target height with ◇. |
