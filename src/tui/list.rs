@@ -77,7 +77,7 @@ impl<T: ListableItem> StatefulList<T> {
         area: Rect,
         empty: &str,
         gap: u16,
-        label: impl Fn(&T) -> (bool, bool, &'static str),
+        label: impl Fn(usize, &T) -> (bool, bool, &'static str),
     ) {
         if self.items.is_empty() {
             frame.render_widget(Paragraph::new(empty).alignment(Alignment::Center), area)
@@ -91,7 +91,7 @@ impl<T: ListableItem> StatefulList<T> {
                 .enumerate()
                 .map(|(index, i)| {
                     let selected = self.state.selected() == Some(index);
-                    let (active, target, suffix) = label(i);
+                    let (active, target, suffix) = label(index, i);
                     let row_str = format!(
                         "{} {} {}{}",
                         if selected { "▸" } else { " " },

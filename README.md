@@ -43,9 +43,11 @@ The **Desk** panel groups the current height and gauge. A colored bar and ▸ in
 
 Below 70 columns or 18 rows, [Compact](assets/compact.png) shows the focused panel. At 44×12 it keeps the live height and gauge above presets or devices. Enlarge the terminal to return to the full dashboard.
 
-In Presets, ▸ marks the selected row, ● the current height and ◇ the target. Changing the selection alone leaves the desk in place.
+In Presets, ▸ marks the selected row, ● the nearest preset within 1 mm of the measured height and ◇ the target. Changing the selection alone leaves the desk in place. [See a settled preset in demo mode](assets/settled.png).
 
 **Press Space to stop movement from any panel.** Keep the desk's path clear. Preset moves time out after 60 seconds.
+
+The desk may make up to two short corrections after stopping to get within 1 mm of the preset. If it misses, the warning shows the final height, target, and reason. A negative difference means the desk stopped below the target.
 
 | Panel | Controls |
 | --- | --- |

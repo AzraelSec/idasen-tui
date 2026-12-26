@@ -136,3 +136,41 @@ fn selection_highlight_stops_before_preset_spacing() {
         .count();
     assert_eq!(highlighted, 1);
 }
+
+#[test]
+fn preset_miss_shows_both_heights_and_reason_above_stop() {
+    use crate::idasen::controller::{Fault, MissReason};
+    let (tx, _rx) = mpsc::unbounded_channel();
+    let mut app = App::new(Config::default(), tx);
+    app.demo = true;
+    app.apply(Update::Connected(
+        BDAddr::default(),
+        Some(PositionSpeed {
+            position: 8910,
+            speed: 0,
+        }),
+    ));
+    app.apply(Update::Error(
+        Fault::Missed {
+            position: 8910,
+            target: 9000,
+            reason: MissReason::TooFar,
+        }
+        .to_string(),
+    ));
+    for (w, h) in [(44, 12), (80, 24)] {
+        let mut terminal = Terminal::new(TestBackend::new(w, h)).unwrap();
+        terminal.draw(|frame| app.draw(frame)).unwrap();
+        let lines: Vec<String> = terminal
+            .backend()
+            .buffer()
+            .content
+            .chunks(w.into())
+            .map(|row| row.iter().map(|c| c.symbol()).collect())
+            .collect();
+        let footer = &lines[lines.len() - 4..];
+        assert_eq!(footer[0].trim(), "Stopped 89.10 cm · Target 90.00 cm");
+        assert_eq!(footer[1].trim(), "-9.0 mm · Beyond 8 mm correction range");
+        assert!(footer[2].contains("Stop"));
+    }
+}
