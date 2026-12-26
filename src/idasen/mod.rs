@@ -1,3 +1,5 @@
+#[cfg(test)]
+mod simulator;
 /*
  * Original code adapted from Idasen
  * License: MIT
