@@ -2,7 +2,7 @@
 
 `idasen-tui` is a Rust-based TUI (Text-based User Interface) tool designed to manage the Idasen sitting-standing desk by Ikea. With this tool, you can conveniently control your desk, including listing available Bluetooth devices, connecting to your Idasen desk, managing favorite positions, and viewing real-time height adjustments.
 
-![Example screenshot](https://github.com/AzraelSec/idasen-tui/blob/main/assets/screen.png?raw=true)
+![Example screenshot](assets/screen.png)
 
 ## Features
 
@@ -10,7 +10,7 @@
 > `idasen-tui` is my first venture into Rust programming, and as such, it may not adhere to the best practices or standards of Rust development.
 
 - **Bluetooth Device Management**: Easily list available Bluetooth devices and connect to your Idasen desk.
-- **Favorite Positions Management**: Store your favorite desk positions (expressed in cm) and favorite device (via its MAC address) using a simple configuration file (`~/.idasen-tui.json`).
+- **Favorite Positions Management**: Store your favorite desk positions (displayed in cm) and favorite device (via its MAC address) using a simple configuration file (`~/.idasen-tui.json`).
 - **Real-time Height Display**: Monitor the height adjustments of your Idasen desk in real-time.
 
 ## Installation
@@ -35,10 +35,25 @@
 
 ## Usage
 
-Upon running `idasen-tui`, you will be presented with a text-based interface providing various options:
+Try the dashboard without Bluetooth with `cargo run -- --demo`. Demo mode simulates motion and keeps edits in memory. It always uses Nordic and never reads or writes your desk configuration.
 
-- Use tab/reverse tab to navigate through the sections.
-- Follow on-screen instructions to connect to your Idasen desk, manage favorite positions, and view real-time height adjustments.
+Use `Tab` and `Shift+Tab` to cycle panels or jump directly with `1`, `2`, and `3`. Press `?` for help and `q` to quit outside the preset editor.
+
+The **Desk** panel groups the current height and gauge. A colored bar and ▸ in the heading mark the focused panel. The Terminal palette uses open dividers and the same focus marker. Once connected, Devices collapses to a summary. Press `3` to expand it.
+
+Below 70 columns or 18 rows, [Compact](assets/compact.png) shows the focused panel. At 44×12 it keeps the live height and gauge above presets or devices. Enlarge the terminal to return to the full dashboard.
+
+In Presets, ▸ marks the selected row, ● the current height and ◇ the target. Changing the selection alone leaves the desk in place.
+
+**Press Space to stop movement from any panel.** Keep the desk's path clear. Preset moves time out after 60 seconds.
+
+| Panel | Controls |
+| --- | --- |
+| 1 · Desk | Press `u` to move up or `d` to move down. The gauge marks current height with ● and target height with ◇. |
+| 2 · Presets | Select with arrows or `j`/`k`. Enter starts movement. Use `a` to capture the current height, `e` to edit or Delete to request removal. |
+| 3 · Devices | Press `r` to scan, select with arrows or `j`/`k` and press Enter to connect. Use `i` to show the address, `f` to toggle the startup default and `c` to retry the last desk or default after a disconnect. |
+
+In the preset editor, Tab switches between name and height. Enter saves or confirms deletion and Esc cancels. Enter heights in centimeters from 62 to 127. The config stores hundredths of a centimeter.
 
 ## Configuration
 
@@ -46,6 +61,7 @@ Upon running `idasen-tui`, you will be presented with a text-based interface pro
 
 ```json
 {
+  "theme": "terminal",
   "predefined_mac": "XX:XX:XX:XX:XX:XX",
   "saved_positions":[
     {
@@ -60,8 +76,9 @@ Upon running `idasen-tui`, you will be presented with a text-based interface pro
 }
 ```
 
+- **theme** — Choose `terminal` (default, using your terminal background and ANSI colors), `nordic` or [`light`](assets/light.png). Restart the app to apply changes.
 - **predefined_mac**: MAC address of the default Bluetooth device for your Idasen desk.
-- **saved_positions**: Array containing favorite desk positions, where each position object consists of a name and corresponding height (expressed in mm).
+- **saved_positions**: Array containing favorite desk positions, where each position object consists of a name and corresponding height in tenths of a millimeter. For example, `6691` means 66.91 cm. Valid targets range from `6200` to `12700`.
 
 > [!NOTE]
 > On Windows, configuration file should be positioned in `C:\Users\<username>`
@@ -69,6 +86,10 @@ Upon running `idasen-tui`, you will be presented with a text-based interface pro
 ## Contributing
 
 Contributions are welcome! If you have any ideas for new features, improvements, or bug fixes, feel free to open an issue or submit a pull request.
+
+## Testing the interface
+
+Run `cargo test` to compare the rendered dashboard with the text snapshots in `src/app/snapshots/`. After an intentional layout change, run `UPDATE_IDASEN_SNAPSHOTS=1 cargo test dashboard_layouts_match_snapshots`, inspect the snapshot diff and rerun `cargo test` without the variable. Use demo mode to check Nordic colors and motion.
 
 ## Credits
 

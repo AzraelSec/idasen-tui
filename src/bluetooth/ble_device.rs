@@ -1,9 +1,4 @@
-use std::error::Error;
-
-use btleplug::{
-    api::{Peripheral as _, PeripheralProperties},
-    platform::Peripheral,
-};
+use btleplug::{api::Peripheral as _, api::PeripheralProperties, platform::Peripheral};
 
 use crate::tui::list::ListableItem;
 
@@ -14,7 +9,7 @@ pub struct BleDevice {
 }
 
 impl BleDevice {
-    pub async fn new(peripheral: Peripheral) -> Result<Self, Box<dyn Error>> {
+    pub async fn new(peripheral: Peripheral) -> btleplug::Result<Self> {
         let properties = peripheral.properties().await?.unwrap_or_default();
         Ok(Self {
             peripheral,
@@ -24,18 +19,10 @@ impl BleDevice {
 }
 
 impl ListableItem for BleDevice {
-    fn render_row(&self) -> String {
-        format!(
-            "{} ({})",
-            self.properties
-                .local_name
-                .clone()
-                .unwrap_or("unknown".to_owned()),
-            self.properties.address
-        )
-    }
-
-    fn is_highlighted(&self) -> bool {
-        false //self.is_connected
+    fn render_row(&self, _width: usize) -> String {
+        self.properties
+            .local_name
+            .clone()
+            .unwrap_or_else(|| "Unnamed device".into())
     }
 }

@@ -1,87 +1,88 @@
-use crossterm::event::KeyCode;
-use ratatui::{
-    layout::Rect,
-    style::{Style, Stylize},
-    widgets::{Block, BorderType, Borders},
-    Frame,
-};
-
-use crate::{
-    app::{
-        actions::{AppAction, SelectionMove},
-        app::{App, Views},
-        state::Status,
-        ui_event_emitter::UIEvent,
-    },
-    tui::help_bar,
-};
-
-struct DevicesListView;
-
-impl DevicesListView {
-    fn draw_help_bar(frame: &mut Frame, area: Rect, is_connected: bool) {
-        let mut buttons = vec![
-            "q: quit".to_string(),
-            "r: refresh".to_string(),
-            "h/j/k/l: move selection".to_string(),
-            "arrows: move selection".to_string(),
-        ];
-
-        if !is_connected {
-            buttons.push("<enter>: connect".to_string());
-        }
-
-        help_bar::draw(frame, area, buttons)
-    }
-}
-
+use crate::app::{views::section, App, Views};
+use btleplug::api::Peripheral;
+use ratatui::{layout::Rect, Frame};
 impl App {
-    pub fn handle_device_list_event(&mut self, ev: UIEvent) {
-        let state = self.get_current_state();
-        match ev {
-            UIEvent::KeyPress(ev) => match ev.code {
-                KeyCode::Char('r') => {
-                    if let Status::Running = state.status {
-                        self.start_action(AppAction::UpdateDevicesList)
-                    }
-                }
-                KeyCode::Enter => self.connect_selected(),
-                KeyCode::Up | KeyCode::Char('k') => self.move_device_selection(SelectionMove::Prev),
-                KeyCode::Down | KeyCode::Char('j') => {
-                    self.move_device_selection(SelectionMove::Next)
-                }
-                _ => (),
-            },
-            _ => (),
-        }
+    pub fn device_summary(&self, frame: &mut Frame, area: Rect) {
+        use ratatui::{style::Stylize, widgets::Paragraph};
+        let addr = self.state.connected_device;
+        let name = if self.demo {
+            "Desk 01 · Simulated"
+        } else {
+            self.state
+                .devices_list
+                .iter()
+                .find(|d| Some(d.peripheral.address()) == addr)
+                .and_then(|d| d.properties.local_name.as_deref())
+                .unwrap_or("Connected desk")
+        };
+        let suffix = if self.default_mac.as_deref().and_then(|m| m.parse().ok()) == addr {
+            " · Default"
+        } else {
+            ""
+        };
+        frame.render_widget(
+            Paragraph::new(format!("   3  Devices   /   {name}{suffix}"))
+                .fg(crate::app::views::MUTED),
+            area,
+        );
     }
 
-    pub fn draw_device_list(&mut self, frame: &mut Frame, view_area: Rect, bar_area: Rect) {
-        let mut state = self.get_current_state();
+    pub fn draw_device_list(&mut self, frame: &mut Frame, area: Rect) {
+        let area = section(
+            self.theme,
+            frame,
+            area,
+            "3  Devices",
+            self.state.current_view == Views::DeviceList,
+        );
+        let connected = self.state.connected_device;
+        let empty = if self.demo {
+            "● Desk 01  ·  Simulated"
+        } else if self.state.status == Some(crate::app::state::Status::Scanning) {
+            "Looking for nearby desks…"
+        } else if connected.is_some() {
+            "Connected • [r] Rescan"
+        } else {
+            "No desks found • [r] Scan"
+        };
+        let default = self.default_mac.as_deref().and_then(|m| m.parse().ok());
+        self.state.devices_list.draw(frame, area, empty, 0, |item| {
+            let addr = Some(item.peripheral.address());
+            let suffix = match (addr == connected, addr == default) {
+                (true, true) => "  Connected · Default",
+                (true, false) => "  Connected",
+                (false, true) => "  Default",
+                _ => "",
+            };
+            (addr == connected, false, suffix)
+        });
+    }
 
-        let mut container = Block::default()
-            .title("Devices")
-            .borders(Borders::ALL)
-            .border_type(BorderType::Rounded);
-
-        if state.current_view == Views::DeviceList {
-            container = container.border_style(Style::new().bold().light_red());
-        }
-
-        frame.render_widget(container.clone(), view_area);
-
-        let is_highlighted = state.devices_list.is_current_selected_highlighted();
-        state
-            .devices_list
-            .draw(frame, container.inner(view_area), |f| {
-                match state.connected_device {
-                    None => false,
-                    Some(d) => f.properties.address == d,
-                }
-            });
-
-        if state.current_view == Views::DeviceList {
-            DevicesListView::draw_help_bar(frame, bar_area, is_highlighted);
+    pub fn toggle_default(&mut self) {
+        let Some(device) = self.state.devices_list.get_selected() else {
+            self.notify("Select a device first", true);
+            return;
+        };
+        let addr = device.peripheral.address();
+        let same = self.default_mac.as_deref().and_then(|m| m.parse().ok()) == Some(addr);
+        let config = crate::app::config::Config {
+            theme: self.theme,
+            predefined_mac: (!same).then(|| addr.to_string()),
+            saved_positions: self.state.positions_list.iter().cloned().collect(),
+        };
+        let index = self.state.positions_list.selected_index();
+        if self.persist(config) {
+            if let Some(i) = index {
+                self.state.positions_list.select(i);
+            }
+            self.notify(
+                if same {
+                    "Default cleared"
+                } else {
+                    "Will connect on startup"
+                },
+                false,
+            );
         }
     }
 }

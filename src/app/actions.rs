@@ -1,15 +1,10 @@
-use btleplug::api::BDAddr;
-
-use super::config::Config;
+use btleplug::platform::Peripheral;
 
 pub enum AppAction {
-    Init(Config),
-    TearDown,
-
-    UpdateDevicesList,
-    ConnectDevice(BDAddr),
-
-    StartMoving(MovingDirection),
+    Scan,
+    StopDuringDiscovery(btleplug::api::BDAddr),
+    Connect(Peripheral),
+    Move(MovingDirection),
 }
 
 pub enum MovingDirection {
@@ -17,9 +12,4 @@ pub enum MovingDirection {
     Down,
     Stop,
     ToHeight(u16),
-}
-
-pub enum SelectionMove {
-    Prev,
-    Next,
 }
