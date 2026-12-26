@@ -39,6 +39,16 @@ pub enum Decision {
 }
 
 #[derive(Debug, PartialEq, thiserror::Error)]
+pub enum MissReason {
+    #[error("Beyond {} mm correction range", MAX_STROKE / 10)]
+    TooFar,
+    #[error("Error did not decrease")]
+    NoImprovement,
+    #[error("Correction limit reached")]
+    Limit,
+}
+
+#[derive(Debug, PartialEq, thiserror::Error)]
 pub enum Fault {
     #[error("Target height must be between 62 and 127 cm")]
     Range,
@@ -50,8 +60,12 @@ pub enum Fault {
     Reversed,
     #[error("Desk did not settle")]
     Unstable,
-    #[error("Stopped outside preset tolerance")]
-    Missed,
+    #[error("Stopped {:.2} cm · Target {:.2} cm\n{:+.1} mm · {}", f64::from(*.position)/100., f64::from(*.target)/100., (f64::from(*.position)-f64::from(*.target))/10., .reason)]
+    Missed {
+        position: u16,
+        target: u16,
+        reason: MissReason,
+    },
 }
 
 #[derive(Default)]
@@ -304,11 +318,21 @@ impl Controller {
                 if error <= TOLERANCE {
                     return Ok(Complete);
                 }
-                if error > MAX_STROKE
-                    || error >= self.previous_error
-                    || self.attempts >= MAX_CORRECTIONS
-                {
-                    return Err(Fault::Missed);
+                let reason = if error > MAX_STROKE {
+                    Some(MissReason::TooFar)
+                } else if error >= self.previous_error {
+                    Some(MissReason::NoImprovement)
+                } else if self.attempts >= MAX_CORRECTIONS {
+                    Some(MissReason::Limit)
+                } else {
+                    None
+                };
+                if let Some(reason) = reason {
+                    return Err(Fault::Missed {
+                        position: h,
+                        target: self.target,
+                        reason,
+                    });
                 }
                 self.attempts += 1;
                 self.previous_error = error;
@@ -373,7 +397,14 @@ mod tests {
             c.update(ms + 50, sample(h, 0)).unwrap();
             let decision = c.update(ms + 350, sample(h, 0));
             if i == 2 {
-                assert_eq!(decision, Err(Fault::Missed));
+                assert_eq!(
+                    decision,
+                    Err(Fault::Missed {
+                        position: 8980,
+                        target: 9000,
+                        reason: MissReason::Limit
+                    })
+                );
             } else {
                 assert_eq!(decision, Ok(Decision::Write(Drive::Up)));
             }
@@ -385,7 +416,15 @@ mod tests {
         for (sample, ms, expected) in [
             (sample(8010, -10), 200, Fault::Reversed),
             (sample(8020, 5), 800, Fault::Unstable),
-            (sample(8120, 0), 500, Fault::Missed),
+            (
+                sample(8120, 0),
+                500,
+                Fault::Missed {
+                    position: 8120,
+                    target: 8000,
+                    reason: MissReason::TooFar,
+                },
+            ),
         ] {
             let mut c = Controller::new(8000).unwrap();
             c.update(
@@ -431,6 +470,24 @@ mod tests {
                 assert_ne!(result, Decision::Write(Drive::Stop));
             }
             assert_eq!(c.deadline(), None);
+        }
+    }
+
+    #[test]
+    fn describes_resting_error_in_both_directions() {
+        for (target, error) in [(8036, "-3.6"), (7964, "+3.6")] {
+            let mut c = Controller::new(target).unwrap();
+            c.update(0, sample(8000, 0)).unwrap();
+            c.brake(100);
+            c.update(150, sample(8000, 0)).unwrap();
+            let miss = c.update(450, sample(8000, 0)).unwrap_err();
+            assert_eq!(
+                miss.to_string(),
+                format!(
+                    "Stopped 80.00 cm · Target {:.2} cm\n{error} mm · Error did not decrease",
+                    target as f64 / 100.
+                )
+            );
         }
     }
 }

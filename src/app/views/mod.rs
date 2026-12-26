@@ -83,8 +83,22 @@ fn section(theme: Theme, frame: &mut Frame, area: Rect, title: &str, focused: bo
 impl App {
     pub(super) fn draw(&mut self, frame: &mut Frame) {
         let size = frame.size();
+        self.notifications
+            .retain(|n| n.created.elapsed() < Duration::from_secs(5));
+        let status_rows = if self.state.status.is_none()
+            && size.height >= 9
+            && self
+                .notifications
+                .last()
+                .is_some_and(|n| n.message.contains('\n'))
+        {
+            2
+        } else {
+            1
+        };
         let [header, body, status, keys, actions] =
-            Layout::vertical([Length(1), Min(1), Length(1), Length(1), Length(1)]).areas(size);
+            Layout::vertical([Length(1), Min(1), Length(status_rows), Length(1), Length(1)])
+                .areas(size);
         let connected = self.state.connected_device.is_some();
         let name = if self.demo {
             " IDÅSEN  /  DEMO"
@@ -153,8 +167,6 @@ impl App {
                 );
             }
         }
-        self.notifications
-            .retain(|n| n.created.elapsed() < Duration::from_secs(5));
         if let Some(s) = self.state.status {
             use super::state::Status;
             let phase = (self.started.elapsed().as_millis() / 200 % 4) as usize;

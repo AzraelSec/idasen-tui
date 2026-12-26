@@ -74,7 +74,7 @@ pub(crate) async fn run(
     timeout(STALE, desk.send(Drive::Stop))
         .await
         .map_err(|_| Error::MovementTimeout)??;
-    if matches!(result, Err(Error::Control(Fault::Missed))) {
+    if matches!(result, Err(Error::Control(Fault::Missed { .. }))) {
         // The first stop settled before a correction missed. Keep only
         // that validated coast sample once cleanup has succeeded.
         *profile = controller.profile;
@@ -363,7 +363,7 @@ mod tests {
         });
         let result = run(&desk, &mut samples, 7570, &mut profile, pending(), |_| {}).await;
         assert!(
-            matches!(result, Err(Error::Control(Fault::Missed))),
+            matches!(result, Err(Error::Control(Fault::Missed { .. }))),
             "{result:?}"
         );
         assert!(profile.coast(false) < Profile::default().coast(false));
