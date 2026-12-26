@@ -1,11 +1,9 @@
-#[cfg(test)]
 mod calibration;
 #[cfg(test)]
 mod comparison;
-#[cfg(test)]
-mod controller;
-#[cfg(test)]
-mod simulator;
+pub mod controller;
+pub mod movement;
+pub mod simulator;
 /*
  * Original code adapted from Idasen
  * License: MIT
@@ -15,11 +13,7 @@ mod simulator;
 use btleplug::api::Peripheral as _;
 use btleplug::api::{BDAddr, Characteristic, WriteType};
 use btleplug::platform::Peripheral;
-use std::{
-    cmp::{max, Ordering},
-    time::{Duration, Instant},
-};
-
+use std::cmp::Ordering;
 use tokio_stream::{Stream, StreamExt};
 use uuid::Uuid;
 
@@ -85,9 +79,10 @@ pub enum Error {
     #[error("Bluetooth characteristics not found: '{}'.", _0)]
     CharacteristicsNotFound(&'static str),
 
-    #[error("Target height must be between 62 and 127 cm.")]
-    PositionNotInRange,
-
+    #[error(transparent)]
+    Control(#[from] controller::Fault),
+    #[error("Position stream ended")]
+    StreamEnded,
     #[error("Desk movement timed out")]
     MovementTimeout,
 
@@ -164,52 +159,6 @@ impl Idasen {
     }
     pub async fn stop(&self) -> btleplug::Result<()> {
         self.command(&STOP).await
-    }
-
-    /// Attempt a stop on completion, read/write failure, or timeout.
-    pub async fn move_to(&self, target_position: u16) -> Result<(), Error> {
-        if !(MIN_HEIGHT..=MAX_HEIGHT).contains(&target_position) {
-            return Err(Error::PositionNotInRange);
-        }
-        let result = tokio::time::timeout(
-            Duration::from_secs(60),
-            self.move_to_target(target_position),
-        )
-        .await;
-        let stopped = self.stop().await;
-        result.map_err(|_| Error::MovementTimeout)??;
-        Ok(stopped?)
-    }
-
-    async fn move_to_target(&self, target_position: u16) -> Result<(), Error> {
-        let mut last_position = self.position().await?;
-        let mut last_read = Instant::now();
-        loop {
-            let current = self.position().await?;
-            let remaining = target_position.abs_diff(current);
-            if remaining <= 10 {
-                return Ok(());
-            }
-
-            // Estimate half a second of travel in tenths of a millimetre.
-            let elapsed = last_read.elapsed().as_millis().max(1);
-            let braking_distance = u128::from(last_position.abs_diff(current)) * 500 / elapsed;
-            if current < target_position {
-                self.up().await?;
-            } else {
-                self.down().await?;
-            }
-            if u128::from(remaining) < max(braking_distance, 50) {
-                self.stop().await?;
-            }
-            last_position = self.position().await?;
-            last_read = Instant::now();
-        }
-    }
-
-    /// Return the desk height in tenth millimeters (1m = 10000)
-    pub async fn position(&self) -> Result<u16, Error> {
-        Ok(self.position_and_speed().await?.position)
     }
 
     /// Return the desk height in tenth millimeters and speed in unknown dimension

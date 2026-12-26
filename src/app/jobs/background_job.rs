@@ -10,7 +10,7 @@ use tokio_stream::{Stream, StreamExt};
 use crate::{
     app::actions::{AppAction, MovingDirection},
     bluetooth::{ble_device::BleDevice, manager::BleManager},
-    idasen::{Idasen, PositionSpeed},
+    idasen::{controller::Profile, movement, Idasen, PositionSpeed},
 };
 
 pub enum Update {
@@ -30,6 +30,7 @@ type Positions = Pin<Box<dyn Stream<Item = PositionSpeed> + Send>>;
 struct Session {
     desk: Idasen,
     positions: Positions,
+    profile: Profile,
 }
 
 impl Session {
@@ -42,7 +43,11 @@ impl Session {
                 return Err(error.into());
             }
         };
-        Ok(Self { desk, positions })
+        Ok(Self {
+            desk,
+            positions,
+            profile: Profile::default(),
+        })
     }
 
     async fn move_to(
@@ -51,26 +56,20 @@ impl Session {
         actions: &mut UnboundedReceiver<AppAction>,
         updates: &UnboundedSender<Update>,
     ) -> Result<()> {
-        let movement = self.desk.move_to(height);
-        tokio::pin!(movement);
-        loop {
-            tokio::select! {
-                biased;
-                // The UI allows only Stop or shutdown while moving to a preset.
-                _ = actions.recv() => {
-                    self.desk.stop().await?;
-                    return Ok(());
-                }
-                result = &mut movement => return Ok(result?),
-                sample = self.positions.next() => {
-                    let Some(sample) = sample else {
-                        self.desk.stop().await?;
-                        return Err("Position stream ended".into());
-                    };
-                    let _ = updates.send(Update::Position(sample));
-                }
-            }
-        }
+        movement::run(
+            &self.desk,
+            &mut self.positions,
+            height,
+            &mut self.profile,
+            async {
+                let _ = actions.recv().await;
+            },
+            |sample| {
+                let _ = updates.send(Update::Position(sample));
+            },
+        )
+        .await?;
+        Ok(())
     }
 
     async fn close(&mut self) -> Result<()> {
