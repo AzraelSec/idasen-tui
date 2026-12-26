@@ -35,15 +35,13 @@
 
 ## Usage
 
-Try the dashboard without Bluetooth with `cargo run -- --demo`. Demo mode simulates motion and keeps edits in memory. It never reads or writes your desk configuration.
+Try the dashboard without Bluetooth with `cargo run -- --demo`. Demo mode simulates motion and keeps edits in memory. It always uses Nordic and never reads or writes your desk configuration.
 
 Use `Tab` and `Shift+Tab` to cycle panels or jump directly with `1`, `2`, and `3`. Press `?` for help and `q` to quit outside the preset editor.
 
 The **Desk** panel groups the current height and gauge. A colored bar and ▸ in the heading mark the focused panel. The Terminal palette uses open dividers and the same focus marker. Once connected, Devices collapses to a summary. Press `3` to expand it.
 
 Below 70 columns or 18 rows, [Compact](assets/compact.png) shows the focused panel. At 44×12 it keeps the live height and gauge above presets or devices. Enlarge the terminal to return to the full dashboard.
-
-Press `p` to cycle between Nordic, [Light](assets/light.png) and Terminal colors. Terminal uses your terminal's default background and ANSI colors. To choose startup colors, set `IDASEN_THEME` to `nordic`, `light` or `terminal`. For example, run `IDASEN_THEME=light cargo run -- --demo`. The layout and palette are independent.
 
 In Presets, ▸ marks the selected row, ● the current height and ◇ the target. Changing the selection alone leaves the desk in place.
 
@@ -63,6 +61,7 @@ In the preset editor, Tab switches between name and height. Enter saves or confi
 
 ```json
 {
+  "theme": "terminal",
   "predefined_mac": "XX:XX:XX:XX:XX:XX",
   "saved_positions":[
     {
@@ -77,6 +76,7 @@ In the preset editor, Tab switches between name and height. Enter saves or confi
 }
 ```
 
+- **theme** — Choose `terminal` (default, using your terminal background and ANSI colors), `nordic` or [`light`](assets/light.png). Restart the app to apply changes.
 - **predefined_mac**: MAC address of the default Bluetooth device for your Idasen desk.
 - **saved_positions**: Array containing favorite desk positions, where each position object consists of a name and corresponding height in tenths of a millimeter. For example, `6691` means 66.91 cm. Valid targets range from `6200` to `12700`.
 
@@ -89,7 +89,7 @@ Contributions are welcome! If you have any ideas for new features, improvements,
 
 ## Testing the interface
 
-Run `cargo test` to compare the rendered dashboard with the text snapshots in `src/app/snapshots/`. After an intentional layout change, run `UPDATE_IDASEN_SNAPSHOTS=1 cargo test dashboard_layouts_match_snapshots`, inspect the snapshot diff and rerun `cargo test` without the variable. Use demo mode to check colors and motion.
+Run `cargo test` to compare the rendered dashboard with the text snapshots in `src/app/snapshots/`. After an intentional layout change, run `UPDATE_IDASEN_SNAPSHOTS=1 cargo test dashboard_layouts_match_snapshots`, inspect the snapshot diff and rerun `cargo test` without the variable. Use demo mode to check Nordic colors and motion.
 
 ## Credits
 
