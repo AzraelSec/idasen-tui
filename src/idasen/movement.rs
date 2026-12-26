@@ -148,3 +148,226 @@ async fn control(
         tokio::task::yield_now().await;
     }
 }
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{cell::RefCell, future::pending};
+    use tokio::sync::Notify;
+    struct Fake {
+        commands: RefCell<Vec<Drive>>,
+        sent: Notify,
+        stuck: bool,
+    }
+    impl Fake {
+        fn new(stuck: bool) -> Self {
+            Self {
+                commands: RefCell::default(),
+                sent: Notify::new(),
+                stuck,
+            }
+        }
+    }
+    impl Motor for Fake {
+        async fn read(&self) -> Result<PositionSpeed, Error> {
+            if self.stuck && !self.commands.borrow().is_empty() {
+                return pending().await;
+            }
+            Ok(PositionSpeed {
+                position: 8000,
+                speed: 0,
+            })
+        }
+        async fn send(&self, d: Drive) -> Result<(), Error> {
+            self.commands.borrow_mut().push(d);
+            self.sent.notify_one();
+            Ok(())
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn cancellation_interrupts_motion_and_discards_calibration() {
+        let desk = Fake::new(true);
+        run(
+            &desk,
+            &mut tokio_stream::pending(),
+            9000,
+            &mut Profile::default(),
+            desk.sent.notified(),
+            |_| {},
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(*desk.commands.borrow(), [Drive::Up, Drive::Stop]);
+    }
+    #[tokio::test(start_paused = true)]
+    async fn lost_stream_stops_active_motor() {
+        let desk = Fake::new(false);
+        let result = run(
+            &desk,
+            &mut tokio_stream::empty(),
+            7000,
+            &mut Profile::default(),
+            pending(),
+            |_| {},
+        )
+        .await;
+        assert!(matches!(result, Err(Error::StreamEnded)));
+        assert_eq!(*desk.commands.borrow(), [Drive::Down, Drive::Stop]);
+    }
+    #[tokio::test(start_paused = true)]
+    async fn missing_notifications_and_hung_read_trigger_stop() {
+        let desk = Fake::new(true);
+        let result = run(
+            &desk,
+            &mut tokio_stream::pending(),
+            9000,
+            &mut Profile::default(),
+            pending(),
+            |_| {},
+        )
+        .await;
+        assert!(matches!(result, Err(Error::Control(Fault::Stale))));
+        assert_eq!(*desk.commands.borrow(), [Drive::Up, Drive::Stop]);
+    }
+    #[tokio::test(start_paused = true)]
+    async fn stationary_desk_can_finish_without_notifications() {
+        let desk = Fake::new(false);
+        run(
+            &desk,
+            &mut tokio_stream::pending(),
+            8010,
+            &mut Profile::default(),
+            pending(),
+            |_| {},
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(*desk.commands.borrow(), [Drive::Stop]);
+    }
+    #[tokio::test(start_paused = true)]
+    async fn overall_timeout_stops_a_slow_but_progressing_desk() {
+        let desk = Fake::new(false);
+        let mut height = 8000;
+        let mut samples = tokio_stream::wrappers::IntervalStream::new(tokio::time::interval(
+            Duration::from_millis(80),
+        ))
+        .map(move |_| {
+            height += 1;
+            PositionSpeed {
+                position: height,
+                speed: 1,
+            }
+        });
+        let result = run(
+            &desk,
+            &mut samples,
+            12000,
+            &mut Profile::default(),
+            pending(),
+            |_| {},
+        )
+        .await;
+        assert!(matches!(result, Err(Error::MovementTimeout)));
+        assert_eq!(desk.commands.borrow().last(), Some(&Drive::Stop));
+    }
+    #[tokio::test(start_paused = true)]
+    async fn short_stroke_stops_even_if_telemetry_goes_silent() {
+        let desk = Fake::new(true);
+        let start = Instant::now();
+        let cancel = async {
+            desk.sent.notified().await;
+            desk.sent.notified().await;
+        };
+        run(
+            &desk,
+            &mut tokio_stream::pending(),
+            8030,
+            &mut Profile::default(),
+            cancel,
+            |_| {},
+        )
+        .await
+        .unwrap();
+        assert_eq!(&desk.commands.borrow()[..2], &[Drive::Up, Drive::Stop]);
+        assert!(start.elapsed() < Duration::from_millis(200));
+    }
+    #[test]
+    fn rejects_one_queued_notification_without_masking_reversals() {
+        let read = PositionSpeed {
+            position: 9966,
+            speed: -6208,
+        };
+        let queued = PositionSpeed {
+            position: 9985,
+            ..read
+        };
+        for (ms, sample, ignored) in [
+            (2181, queued, true),
+            (2225, queued, false),
+            (
+                2181,
+                PositionSpeed {
+                    speed: 6208,
+                    ..queued
+                },
+                false,
+            ),
+            (
+                2181,
+                PositionSpeed {
+                    position: 10003,
+                    ..queued
+                },
+                false,
+            ),
+            (
+                2181,
+                PositionSpeed {
+                    position: 9947,
+                    ..queued
+                },
+                false,
+            ),
+        ] {
+            let mut order = ReadOrder::default();
+            assert!(!order.stale(2180, true, read));
+            assert_eq!(order.stale(ms, false, sample), ignored);
+            assert!(!order.stale(ms + 1, false, sample));
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn keeps_settled_coast_when_correction_makes_no_progress() {
+        let desk = Fake::new(false);
+        let mut profile = Profile::default();
+        let mut n = 0;
+        let mut samples = tokio_stream::wrappers::IntervalStream::new(tokio::time::interval_at(
+            Instant::now() + Duration::from_millis(45),
+            Duration::from_millis(45),
+        ))
+        .map(move |_| {
+            n += 1;
+            if n <= 20 {
+                PositionSpeed {
+                    position: 8000 - 19 * n,
+                    speed: -6208,
+                }
+            } else {
+                PositionSpeed {
+                    position: 7590,
+                    speed: 0,
+                }
+            }
+        });
+        let result = run(&desk, &mut samples, 7570, &mut profile, pending(), |_| {}).await;
+        assert!(
+            matches!(result, Err(Error::Control(Fault::Missed))),
+            "{result:?}"
+        );
+        assert!(profile.coast(false) < Profile::default().coast(false));
+        assert_eq!(profile.coast(true), Profile::default().coast(true));
+        assert_eq!(desk.commands.borrow().last(), Some(&Drive::Stop));
+    }
+}
