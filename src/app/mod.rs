@@ -510,4 +510,20 @@ mod tests {
         assert!(app.notifications.is_empty());
         assert!(rx.try_recv().is_err());
     }
+    #[test]
+    fn marks_only_the_closest_preset_within_one_millimeter() {
+        let (tx, _rx) = mpsc::unbounded_channel();
+        let config=serde_json::from_str(r#"{"saved_positions":[{"name":"Near","height":8000},{"name":"Closer","height":8008}]}"#).unwrap();
+        let mut app = App::new(config, tx);
+        app.state.current_view = Views::SavedPositions;
+        for (height, expected) in [(7990, "● Near"), (8007, "● Closer"), (8019, "")] {
+            app.apply(Update::Position(crate::idasen::PositionSpeed {
+                position: height,
+                speed: 0,
+            }));
+            let text = screen(&mut app, 44, 12);
+            assert!(text.contains(expected));
+            assert_eq!(text.matches('●').count(), usize::from(!expected.is_empty()));
+        }
+    }
 }
